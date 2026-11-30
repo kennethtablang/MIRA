@@ -1,0 +1,171 @@
+using System.Text.Json;
+using Mira.Application.Abstractions;
+using Mira.Application.Common;
+using Mira.Domain.Entities;
+
+namespace Mira.Application.Storage;
+
+public enum StorageAvailability
+{
+    NotConfigured,
+    Available,
+    VolumeMissing,
+    FolderMissing,
+    IdentityMismatch,
+    NotWritable,
+}
+
+/// <summary>
+/// A destination whose volume and folder were found and whose identity marker matched. Layout:
+/// <code>
+/// &lt;root&gt;\.mira-destination.json   identity marker
+/// &lt;root&gt;\.mira\staging\            in-progress uploads (same volume, so finalization is an atomic move)
+/// &lt;root&gt;\Library\                   verified backup content
+/// </code>
+/// </summary>
+public sealed class ResolvedDestination
+{
+    public const string MarkerFileName = ".mira-destination.json";
+
+    public ResolvedDestination(Guid destinationId, VolumeInfo volume, string rootPath)
+    {
+        DestinationId = destinationId;
+        Volume = volume;
+        RootPath = Path.GetFullPath(rootPath);
+    }
+
+    public Guid DestinationId { get; }
+    public VolumeInfo Volume { get; }
+    public string RootPath { get; }
+    public string LibraryPath => Path.Combine(RootPath, "Library");
+    public string StagingPath => Path.Combine(RootPath, ".mira", "staging");
+
+    public string GetStagingFile(Guid uploadId) => Path.Combine(StagingPath, $"{uploadId:N}.part");
+
+    /// <summary>Maps a library-relative path to a full path, refusing anything that escapes the library (NFR-SEC-006).</summary>
+    public string GetLibraryFile(string relativePath)
+    {
+        var library = LibraryPath + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(LibraryPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+        if (!full.StartsWith(library, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Resolved path escapes the storage library.");
+        }
+
+        return full;
+    }
+}
+
+public sealed record DestinationResolution(StorageAvailability Availability, ResolvedDestination? Destination, VolumeInfo? Volume, string Message)
+{
+    public bool IsAvailable => Availability == StorageAvailability.Available && Destination is not null;
+}
+
+/// <summary>Finds a configured destination on the currently mounted volumes and validates its identity (UC-006 step 8).</summary>
+public sealed class StorageLocator(IVolumeProvider volumes)
+{
+    private sealed record Marker(Guid DestinationId, DateTime CreatedAt, string Application = "MIRA");
+
+    public DestinationResolution Resolve(StorageDestination destination, bool probeWrite)
+    {
+        var label = destination.Volume.VolumeLabel ?? destination.Volume.LastKnownDriveLetter ?? "storage drive";
+        try
+        {
+            var all = volumes.GetVolumes();
+            var volume = all.FirstOrDefault(v => string.Equals(v.Identifier, destination.Volume.VolumeIdentifier, StringComparison.OrdinalIgnoreCase));
+
+            // Volume GUIDs are assigned per computer; after moving the portable app, fall back to the
+            // file-system serial. The identity marker below still guards against picking the wrong drive.
+            if (volume is null && !string.IsNullOrEmpty(destination.Volume.SerialNumber))
+            {
+                volume = all.FirstOrDefault(v => v.SerialNumber == destination.Volume.SerialNumber);
+            }
+
+            if (volume is null || !volume.IsReady)
+            {
+                return new(StorageAvailability.VolumeMissing, null, volume, $"The storage drive '{label}' is not connected.");
+            }
+
+            var root = Path.Combine(volume.RootPath, destination.RelativeRoot);
+            if (!Directory.Exists(root))
+            {
+                return new(StorageAvailability.FolderMissing, null, volume, $"The storage folder '{root}' no longer exists.");
+            }
+
+            if (ReadMarker(root) != destination.Id)
+            {
+                return new(StorageAvailability.IdentityMismatch, null, volume,
+                    $"The folder '{root}' is not the configured MIRA storage destination.");
+            }
+
+            if (probeWrite && !ProbeWritable(Path.Combine(root, ".mira")))
+            {
+                return new(StorageAvailability.NotWritable, null, volume, $"The storage folder '{root}' is read-only or not accessible.");
+            }
+
+            return new(StorageAvailability.Available, new ResolvedDestination(destination.Id, volume, root), volume, "Storage is available.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new(StorageAvailability.VolumeMissing, null, null, $"The storage drive '{label}' could not be accessed: {ex.Message}");
+        }
+    }
+
+    public static Guid? ReadMarker(string root)
+    {
+        var path = Path.Combine(root, ResolvedDestination.MarkerFileName);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<Marker>(File.ReadAllText(path))?.DestinationId;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public static void WriteMarker(string root, Guid destinationId, DateTime now)
+    {
+        var path = Path.Combine(root, ResolvedDestination.MarkerFileName);
+        File.WriteAllText(path, JsonSerializer.Serialize(new Marker(destinationId, now), new JsonSerializerOptions { WriteIndented = true }));
+        try
+        {
+            File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.Hidden);
+        }
+        catch (IOException)
+        {
+            // Hiding the marker is cosmetic.
+        }
+    }
+
+    public static bool ProbeWritable(string directory)
+    {
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var probe = Path.Combine(directory, $".probe-{Guid.NewGuid():N}");
+            using (var fs = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+            {
+                fs.WriteByte(1);
+                fs.Flush(flushToDisk: true);
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    internal static MiraException ToException(DestinationResolution resolution) => resolution.Availability switch
+    {
+        StorageAvailability.NotConfigured => new MiraException(MiraErrorKind.Unavailable, ErrorCodes.StorageNotConfigured, resolution.Message),
+        _ => new MiraException(MiraErrorKind.Unavailable, ErrorCodes.StorageUnavailable, resolution.Message),
+    };
+}

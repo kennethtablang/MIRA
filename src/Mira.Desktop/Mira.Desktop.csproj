@@ -1,0 +1,46 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>MIRA</AssemblyName>
+    <RootNamespace>Mira.Desktop</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <UiDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'ui'))</UiDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mira.Server\Mira.Server.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="mira.example.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    React UI: built with npm and copied to <output>\wwwroot.
+    Debug builds only run npm when ui\dist is missing; Release always rebuilds.
+    Pass -p:SkipUiBuild=true to skip (e.g. when using the Vite dev server).
+  -->
+  <Target Name="BuildUi"
+          Condition="'$(SkipUiBuild)' != 'true' And '$(DesignTimeBuild)' != 'true' And !$(MSBuildProjectName.EndsWith('_wpftmp')) And ('$(Configuration)' == 'Release' Or !Exists('$(UiDir)dist\index.html'))">
+    <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(UiDir)" Condition="!Exists('$(UiDir)node_modules')" />
+    <Exec Command="npm run build" WorkingDirectory="$(UiDir)" />
+  </Target>
+
+  <Target Name="IncludeUi" DependsOnTargets="BuildUi" BeforeTargets="AssignTargetPaths"
+          Condition="'$(DesignTimeBuild)' != 'true' And !$(MSBuildProjectName.EndsWith('_wpftmp'))">
+    <ItemGroup>
+      <_MiraUiFile Include="$(UiDir)dist\**\*" />
+      <Content Include="@(_MiraUiFile)" Link="wwwroot\%(_MiraUiFile.RecursiveDir)%(_MiraUiFile.Filename)%(_MiraUiFile.Extension)"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+</Project>

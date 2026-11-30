@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Mira.Application/Mira.Application.csproj" />
+    <Project Path="src/Mira.Desktop/Mira.Desktop.csproj" />
+    <Project Path="src/Mira.Domain/Mira.Domain.csproj" />
+    <Project Path="src/Mira.Infrastructure/Mira.Infrastructure.csproj" />
+    <Project Path="src/Mira.Server/Mira.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Mira.Tests/Mira.Tests.csproj" />
+  </Folder>
+</Solution>

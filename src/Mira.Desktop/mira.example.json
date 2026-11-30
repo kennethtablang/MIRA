@@ -1,0 +1,11 @@
+{
+  // Optional portable configuration. Copy this file to "mira.json" next to MIRA.exe to use it.
+  // mira.json is never shipped, so replacing the application files during an update keeps your settings.
+
+  // Where MIRA keeps its database, logs and certificates. Default: the "Data" folder next to MIRA.exe.
+  // The folder must already exist; MIRA will not silently create a new database somewhere else.
+  "dataDirectory": null,
+
+  // HTTPS port that phones connect to. Change it if another application already uses this port.
+  "deviceApiPort": 47443
+}

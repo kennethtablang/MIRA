@@ -1,0 +1,88 @@
+import { useState } from 'react'
+import { api } from '../api'
+import { errorMessage, formatDate } from '../lib'
+import type { ServerStatus } from '../types'
+import { Alert, PageHeader, Panel, StatusTag } from '../hud/Hud'
+
+export function SettingsPage({ status, onChanged }: { status?: ServerStatus; onChanged: () => void }) {
+  const [busy, setBusy] = useState<string>()
+  const [error, setError] = useState<string>()
+
+  async function control(action: 'start' | 'stop' | 'restart') {
+    setBusy(action)
+    setError(undefined)
+    try {
+      await api.post(`/server/device-api/${action}`)
+      onChanged()
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
+  const link = status?.deviceApi
+  const running = link?.state === 'Running'
+  const tone = running ? 'success' : link?.state === 'Error' ? 'danger' : 'warn'
+
+  return (
+    <>
+      <PageHeader index="05" title="System settings" />
+
+      <Panel title="Server control" tag="SYS-01" tone={link?.state === 'Error' ? 'danger' : 'default'}>
+        <p className="muted">
+          Phones connect while MIRA is open. Minimizing the window keeps the server running. Closing MIRA stops it, and phones keep their backups
+          queued until it runs again.
+        </p>
+        {link?.error && <Alert tone="danger" title="Server error">{link.error}</Alert>}
+        {error && <Alert tone="danger" title="Command failed">{error}</Alert>}
+        <dl className="facts">
+          <dt>Status</dt>
+          <dd>
+            <StatusTag tone={tone}>{link?.state ?? '…'}</StatusTag>
+            {link?.startedAt && <span className="muted mono"> since {formatDate(link.startedAt)}</span>}
+          </dd>
+        </dl>
+        <div className="actions">
+          <button className="btn btn-primary" onClick={() => control('start')} disabled={!!busy || running}>
+            {busy === 'start' ? 'Starting…' : 'Start'}
+          </button>
+          <button className="btn" onClick={() => control('stop')} disabled={!!busy || !running}>
+            {busy === 'stop' ? 'Stopping…' : 'Stop'}
+          </button>
+          <button className="btn" onClick={() => control('restart')} disabled={!!busy}>
+            {busy === 'restart' ? 'Restarting…' : 'Restart'}
+          </button>
+        </div>
+      </Panel>
+
+      <Panel title="Connection" tag="NET-01">
+        <p className="muted">
+          Phones on the same Wi-Fi use one of these addresses. Windows may ask you to allow MIRA through the firewall the first time it runs. For
+          access away from home, use a private VPN. Never expose this port to the internet.
+        </p>
+        <dl className="facts">
+          <dt>Computer</dt>
+          <dd className="mono">{link?.connection.serverName ?? '…'}</dd>
+          <dt>Endpoints</dt>
+          <dd className="mono">{link?.connection.addresses.map((a) => `https://${a}:${link.connection.port}`).join('\n') || '—'}</dd>
+          <dt>Cert SHA-256</dt>
+          <dd className="mono small wrap">{link?.connection.certificateSha256.match(/.{1,2}/g)?.join(':').toUpperCase() ?? '…'}</dd>
+        </dl>
+      </Panel>
+
+      <Panel title="Application data" tag="SYS-02">
+        <dl className="facts">
+          <dt>Data folder</dt>
+          <dd className="mono wrap">{status?.dataDirectory ?? '…'}</dd>
+          <dt>Build</dt>
+          <dd className="mono">{status?.version ?? '…'}</dd>
+        </dl>
+        <p className="note">
+          The data folder holds MIRA's database, logs and certificate, not your backed-up files. When updating MIRA, close it first, replace the
+          application files, and keep the Data folder.
+        </p>
+      </Panel>
+    </>
+  )
+}
