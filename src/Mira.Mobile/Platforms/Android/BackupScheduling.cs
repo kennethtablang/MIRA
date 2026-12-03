@@ -16,6 +16,10 @@ public sealed class WorkManagerScheduler : IBackupScheduler
     private const string PeriodicName = "mira-periodic";
     private const string MediaTriggerName = "mira-new-media";
     private const string RunNowName = "mira-run-now";
+    private const string ContinueName = "mira-continue";
+
+    /// <summary>Worker input: true for runs the user asked for (Back up now, shared files), which ignore the automatic-backup switch.</summary>
+    internal const string ManualKey = "manual";
 
     private static WorkManager Work => WorkManager.GetInstance(global::Android.App.Application.Context);
 
@@ -63,22 +67,25 @@ public sealed class WorkManagerScheduler : IBackupScheduler
         Work.EnqueueUniqueWork(MediaTriggerName, ExistingWorkPolicy.Replace!, (OneTimeWorkRequest)request);
     }
 
-    public void RunSoon(AppSettings settings) => Enqueue(settings, RunNowName, ExistingWorkPolicy.Keep!);
+    public void RunSoon(AppSettings settings, bool manual = false) =>
+        Enqueue(settings, RunNowName, manual ? ExistingWorkPolicy.Replace! : ExistingWorkPolicy.Keep!, manual);
 
     /// <summary>Continues a run that stopped at its time budget.</summary>
-    public static void Continue(AppSettings settings) => Enqueue(settings, "mira-continue", ExistingWorkPolicy.Replace!);
+    public static void Continue(AppSettings settings, bool manual) => Enqueue(settings, ContinueName, ExistingWorkPolicy.Replace!, manual);
 
     public void Cancel()
     {
         Work.CancelUniqueWork(PeriodicName);
         Work.CancelUniqueWork(MediaTriggerName);
         Work.CancelUniqueWork(RunNowName);
+        Work.CancelUniqueWork(ContinueName);
     }
 
-    private static void Enqueue(AppSettings settings, string name, ExistingWorkPolicy policy)
+    private static void Enqueue(AppSettings settings, string name, ExistingWorkPolicy policy, bool manual)
     {
         var request = new OneTimeWorkRequest.Builder(Java.Lang.Class.FromType(typeof(BackupWorker)))
             .SetConstraints(Constraints(settings))
+            .SetInputData(new Data.Builder().PutBoolean(ManualKey, manual)!.Build())
             .SetBackoffCriteria(BackoffPolicy.Exponential!, TimeSpan.FromMinutes(1))
             .Build();
         Work.EnqueueUniqueWork(name, policy, (OneTimeWorkRequest)request);
@@ -110,12 +117,13 @@ public sealed class BackupWorker : Worker
 
         var engine = services.GetRequiredService<BackupEngine>();
         var settings = services.GetRequiredService<AppSettings>();
+        var manual = InputData?.GetBoolean(WorkManagerScheduler.ManualKey, false) ?? false;
         try
         {
-            var outcome = Task.Run(() => engine.RunAsync(manual: false, TimeSpan.FromMinutes(8), _stop.Token)).GetAwaiter().GetResult();
+            var outcome = Task.Run(() => engine.RunAsync(manual, TimeSpan.FromMinutes(8), _stop.Token)).GetAwaiter().GetResult();
             if (outcome == RunOutcome.MoreWork)
             {
-                WorkManagerScheduler.Continue(settings);
+                WorkManagerScheduler.Continue(settings, manual);
             }
 
             return Result.InvokeSuccess()!;

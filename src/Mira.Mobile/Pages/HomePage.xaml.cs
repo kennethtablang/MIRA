@@ -16,6 +16,7 @@ public partial class HomePage : HudPage
     private readonly BackupEngine _engine;
     private readonly IMediaSource _media;
     private readonly IBackupScheduler _scheduler;
+    private readonly IBackupNotifications _notifications;
 
     private bool _isPaired, _isRunning, _hasNotice, _needsMediaAccess, _backupEnabled;
     private string _linkText = "OFFLINE", _serverName = "", _serverAddress = "", _activityTitle = "", _activityDetail = "", _notice = "";
@@ -24,8 +25,10 @@ public partial class HomePage : HudPage
     private double _activityProgress;
     private bool _hasPaused;
 
-    public HomePage(AppSettings settings, UploadQueue queue, BackupEngine engine, IMediaSource media, IBackupScheduler scheduler)
+    public HomePage(AppSettings settings, UploadQueue queue, BackupEngine engine, IMediaSource media, IBackupScheduler scheduler,
+        IBackupNotifications notifications)
     {
+        _notifications = notifications;
         _settings = settings;
         _queue = queue;
         _engine = engine;
@@ -70,6 +73,24 @@ public partial class HomePage : HudPage
                 {
                     ((App)Application.Current!).StartForegroundRun();
                 }
+            }
+        }
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+
+        // Ask once, after pairing, when the reason is obvious: so backups can show their progress.
+        if (_settings.Connection is not null)
+        {
+            try
+            {
+                await _notifications.RequestPermissionOnceAsync();
+            }
+            catch (Exception)
+            {
+                // Notifications are optional; backups work without them.
             }
         }
     }

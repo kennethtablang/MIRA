@@ -24,7 +24,10 @@ public static class MauiProgram
         builder.Services.AddSingleton<AppSettings>();
         builder.Services.AddSingleton(_ => new UploadQueue(Path.Combine(FileSystem.AppDataDirectory, "queue.db")));
         builder.Services.AddSingleton<BackupEngine>();
+        builder.Services.AddSingleton<FileImporter>();
 #if ANDROID
+        builder.Services.AddSingleton<AndroidBackupNotifications>();
+        builder.Services.AddSingleton<IBackupNotifications>(sp => sp.GetRequiredService<AndroidBackupNotifications>());
         builder.Services.AddSingleton<IMediaSource, AndroidMediaSource>();
         builder.Services.AddSingleton<IDeviceConditions, AndroidDeviceConditions>();
         builder.Services.AddSingleton<IBackupScheduler, WorkManagerScheduler>();

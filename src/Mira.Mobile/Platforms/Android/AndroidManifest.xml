@@ -17,6 +17,9 @@
   <!-- Unredacted originals: without this Android strips GPS data from photos (FR-BKP-008). -->
   <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
 
+  <!-- Upload progress and "pair again" alerts. Android 13+ asks the user; MIRA asks once, after pairing. -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
   <!-- WorkManager reschedules backups after a reboot. -->
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 

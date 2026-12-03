@@ -19,7 +19,15 @@ public sealed record EngineState(RunPhase Phase, string? CurrentFile, long Curre
 {
     public static readonly EngineState Idle = new(RunPhase.Idle, null, 0, 0, null, false);
     public bool IsRunning => Phase != RunPhase.Idle;
+
+    /// <summary>1-based position of the current file in this run, and how many files the run started with (0 when unknown).</summary>
+    public int FileNumber { get; init; }
+
+    public int FileCount { get; init; }
 }
+
+/// <summary>How a run ended, for the completion notification.</summary>
+public sealed record RunSummary(RunOutcome Outcome, int Uploaded, int Failed, string? Notice, bool NoticeIsError, bool NeedsRepair);
 
 public enum RunOutcome
 {
@@ -50,6 +58,7 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
     private readonly SemaphoreSlim _runLock = new(1, 1);
     private CancellationTokenSource? _runCts;
     private bool _pauseRequested;
+    private int _uploaded, _failed, _fileCount;
 
     public EngineState State { get; private set; } = EngineState.Idle;
 
@@ -59,6 +68,9 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
     public bool NeedsRepair { get; private set; }
 
     public event Action<EngineState>? StateChanged;
+
+    /// <summary>Raised once at the end of every run that actually started (not for AlreadyRunning).</summary>
+    public event Action<RunSummary>? RunCompleted;
 
     /// <summary>Runs one backup pass. Safe to call from the UI and from WorkManager; concurrent calls return AlreadyRunning.</summary>
     public async Task<RunOutcome> RunAsync(bool manual, TimeSpan? budget, CancellationToken ct)
@@ -71,10 +83,13 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _runCts = cts;
         _pauseRequested = false;
+        _uploaded = _failed = _fileCount = 0;
         var deadline = budget is { } b ? DateTime.UtcNow + b : DateTime.MaxValue;
+        var outcome = RunOutcome.Cancelled;
         try
         {
-            return await RunCoreAsync(manual, deadline, cts.Token);
+            outcome = await RunCoreAsync(manual, deadline, cts.Token);
+            return outcome;
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
@@ -83,8 +98,17 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
         finally
         {
             _runCts = null;
+            _fileCount = 0;
             Publish(EngineState.Idle with { Notice = State.Notice, NoticeIsError = State.NoticeIsError });
             _runLock.Release();
+            try
+            {
+                RunCompleted?.Invoke(new RunSummary(outcome, _uploaded, _failed, State.Notice, State.NoticeIsError, NeedsRepair));
+            }
+            catch (Exception)
+            {
+                // A listener (e.g. the notification) must never break the backup run.
+            }
         }
     }
 
@@ -181,18 +205,18 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
             return Blocked(status.Storage.Message, isError: true);
         }
 
-        var uploaded = 0;
+        _fileCount = await queue.CountPendingAsync(settings.IncludePhotos, settings.IncludeVideos, ct);
         while (await queue.NextPendingAsync(settings.IncludePhotos, settings.IncludeVideos, ct) is { } item)
         {
             if (DateTime.UtcNow >= deadline)
             {
-                return Finish(RunOutcome.MoreWork, $"Backed up {uploaded} file(s); continuing shortly.");
+                return Finish(RunOutcome.MoreWork, $"Backed up {_uploaded} file(s); continuing shortly.");
             }
 
             try
             {
                 await UploadAsync(client, item, status.Limits, ct);
-                uploaded++;
+                _uploaded++;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -225,7 +249,7 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
         }
 
         LastBlocker = null;
-        return Finish(RunOutcome.Done, uploaded > 0 ? $"Backed up {uploaded} file(s)." : "Everything is backed up.");
+        return Finish(RunOutcome.Done, _uploaded > 0 ? $"Backed up {_uploaded} file(s)." : "Everything is backed up.");
     }
 
     private async Task UploadAsync(MiraClient client, QueueItem item, UploadLimitsDto limits, CancellationToken ct)
@@ -433,6 +457,7 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
 
     private async Task FailAsync(QueueItem item, string message, bool permanent)
     {
+        _failed++;
         item.Attempts = permanent ? MaxAttempts : item.Attempts + 1;
         item.Status = QueueStatus.Failed;
         item.LastError = message;
@@ -468,6 +493,13 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
 
     private void Publish(EngineState state)
     {
+        if (state.IsRunning && _fileCount > 0)
+        {
+            // Files done so far plus the current one; a file queued mid-run can push this past the start count.
+            var number = _uploaded + _failed + 1;
+            state = state with { FileNumber = number, FileCount = Math.Max(_fileCount, number) };
+        }
+
         State = state;
         StateChanged?.Invoke(state);
     }

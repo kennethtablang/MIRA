@@ -119,6 +119,22 @@ public sealed class UploadQueue
             ORDER BY created_at IS NULL, created_at, id LIMIT 1
             """, ct);
 
+    /// <summary>How many items <see cref="NextPendingAsync"/> would hand out, with the same kind filter.</summary>
+    public async Task<int> CountPendingAsync(bool photos, bool videos, CancellationToken ct = default)
+    {
+        var count = 0;
+        await WithConnectionAsync(async db =>
+        {
+            await using var cmd = db.CreateCommand();
+            cmd.CommandText = $"""
+                SELECT COUNT(*) FROM queue WHERE status = 0
+                  AND (kind = 2 OR (kind = 0 AND {(photos ? 1 : 0)} = 1) OR (kind = 1 AND {(videos ? 1 : 0)} = 1))
+                """;
+            count = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+        }, ct);
+        return count;
+    }
+
     public async Task<IReadOnlyList<QueueItem>> ListAsync(IReadOnlyCollection<QueueStatus> statuses, int limit, CancellationToken ct = default)
     {
         var list = new List<QueueItem>();

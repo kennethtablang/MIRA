@@ -30,8 +30,11 @@ public interface IBackupScheduler
     /// <summary>(Re)applies the periodic and new-media triggers with the current Wi-Fi/charging constraints.</summary>
     void Schedule(AppSettings settings);
 
-    /// <summary>Runs a backup pass soon, in the background, honouring the constraints.</summary>
-    void RunSoon(AppSettings settings);
+    /// <summary>
+    /// Runs a backup pass soon, in the background, honouring the Wi-Fi/charging constraints. A manual run also
+    /// goes ahead when automatic backup is switched off (used for files shared into MIRA).
+    /// </summary>
+    void RunSoon(AppSettings settings, bool manual = false);
 
     void Cancel();
 }
@@ -41,6 +44,16 @@ public interface IFileSaver
 {
     /// <summary>Creates a file in Downloads/MIRA and returns a stream plus a commit callback that makes it visible.</summary>
     (Stream Stream, Func<bool, Task> Finish) CreateDownload(string fileName, string mimeType);
+}
+
+/// <summary>Backup progress and completion notifications.</summary>
+public interface IBackupNotifications
+{
+    /// <summary>False until the user allows notifications (Android 13+ asks at runtime).</summary>
+    bool CanNotify { get; }
+
+    /// <summary>Asks for the notification permission once; later calls return the current state without asking.</summary>
+    Task<bool> RequestPermissionOnceAsync();
 }
 
 /// <summary>Reads a pairing QR code with the camera.</summary>

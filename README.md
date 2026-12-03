@@ -130,6 +130,10 @@ It needs no admin rights. Copy the folder anywhere writable and run `MIRA.exe`.
 * **Discovery:** MediaStore photos and videos. Each version of a file (MediaStore id, modified time and size) is queued
   once. `ACCESS_MEDIA_LOCATION` plus `setRequireOriginal` give unredacted originals, so EXIF location is kept (FR-BKP-008).
   Manual import copies the picked files into private storage first, so their uploads can resume after a restart.
+* **Share target:** other apps can share images, videos, audio and documents to MIRA (`ShareActivity`). A small dialog
+  copies them into the queue while the sender's read grant is still valid, then queues a manual run, which uploads
+  even with automatic backup off. Only `content://` URIs from other apps are accepted; `file://` and MIRA's own
+  provider are refused, so a malicious app can't make MIRA upload its private files.
 * **Queue and engine:** a SQLite queue tracks Pending, Uploading, Paused, Failed and Completed. Uploads run one file at a
   time: hash, create or resume the session, send only the missing chunks, complete. An item is Completed only after the
   completion response. Server-wide problems (offline, storage unavailable, storage full) stop the run and keep the jobs.
@@ -137,12 +141,17 @@ It needs no admin rights. Copy the folder anywhere writable and run `MIRA.exe`.
 * **Scheduling:** WorkManager runs hourly, when new photos or videos appear, and on demand. Wi-Fi only and charging only
   are WorkManager constraints. Each worker has an 8-minute budget and hands the rest to a follow-up worker. While the
   app is open, it uploads directly.
+* **Notifications:** while files are uploading, from the app or from WorkManager, a silent notification shows
+  "Backing up 3 of 12", the file and its progress, with a Pause button (and Resume after pausing). When the run ends
+  it becomes a summary; routine success summaries disappear after 10 minutes. Runs that find nothing to upload show
+  nothing. A phone removed on the server gets one alert on a separate "Backup problems" channel. Android 13+ asks
+  for notification permission once, on the Home screen after pairing.
 
 Build and run (Visual Studio finds the JDK and SDK itself; on the CLI pass them):
 
 ```powershell
 dotnet build src/Mira.Mobile -c Debug -p:JavaSdkDirectory="C:\Program Files\Android\openjdk\jdk-21.0.8" `
-  -p:AndroidSdkDirectory="C:\Program Files (x86)\Androidndroid-sdk"
+  -p:AndroidSdkDirectory="C:\Program Files (x86)\Android\android-sdk"
 ```
 
 Release APK (sideload). **Keep the keystore and its password.** Updates must be signed with the same key, or Android
@@ -154,7 +163,7 @@ dotnet publish src/Mira.Mobile -c Release -f net11.0-android -p:MiraKeystore="$H
   -p:JavaSdkDirectory=... -p:AndroidSdkDirectory=... -o artifacts/MIRA-android
 ```
 
-Not done yet: a share-sheet target (FR-BKP-007), progress notifications, and in-app thumbnails.
+Not done yet: in-app thumbnails.
 
 ## Decisions taken for open SRS items (§16)
 
@@ -171,4 +180,5 @@ Not done yet: a share-sheet target (FR-BKP-007), progress notifications, and in-
 ## Next
 
 * Phase 2 polish: storage settings UI (low-space threshold, folder template), metadata DB backup, tray mode.
-* Phase 3: test the Android app on real phones (pairing, background backup, server offline and drive unplugged), then add the share target and notifications.
+* Phase 3: test the Android app on real phones (pairing, background backup, share target, notifications, server offline
+  and drive unplugged), then thumbnails in the library.

@@ -18,14 +18,16 @@ public partial class QueuePage : HudPage
 
     private readonly UploadQueue _queue;
     private readonly BackupEngine _engine;
+    private readonly FileImporter _importer;
     private string _filter = "active";
     private string _summary = "", _emptyText = "", _pauseText = "PAUSE ALL";
     private bool _hasFailed, _hasPaused;
 
-    public QueuePage(UploadQueue queue, BackupEngine engine)
+    public QueuePage(UploadQueue queue, BackupEngine engine, FileImporter importer)
     {
         _queue = queue;
         _engine = engine;
+        _importer = importer;
         InitializeComponent();
     }
 
@@ -199,37 +201,25 @@ public partial class QueuePage : HudPage
             return;
         }
 
-        var imports = Path.Combine(FileSystem.AppDataDirectory, "imports");
-        Directory.CreateDirectory(imports);
-        var items = new List<QueueItem>();
-        foreach (var file in (picked ?? []).OfType<FileResult>())
+        var sources = (picked ?? []).OfType<FileResult>()
+            .Select(file => new ImportSource(file.FileName, file.ContentType, null, file.OpenReadAsync))
+            .ToList();
+        if (sources.Count == 0)
         {
-            var id = Guid.NewGuid().ToString("N");
-            var target = Path.Combine(imports, id);
-            await using (var source = await file.OpenReadAsync())
-            await using (var copy = File.Create(target))
-            {
-                await source.CopyToAsync(copy);
-            }
-
-            var info = new FileInfo(target);
-            items.Add(new QueueItem
-            {
-                SourceKey = "import:" + id,
-                Uri = target,
-                Name = file.FileName,
-                MimeType = file.ContentType,
-                SizeBytes = info.Length,
-                CreatedAt = DateTimeOffset.UtcNow,
-                ModifiedAt = DateTimeOffset.UtcNow,
-                Kind = MediaKind.File,
-            });
+            return;
         }
 
-        if (items.Count > 0)
+        var result = await _importer.ImportAsync(sources);
+        if (result.Added > 0)
         {
-            await _queue.AddAsync(items);
             ((App)Application.Current!).StartForegroundRun(manual: true);
+        }
+
+        if (result.Failed.Count > 0)
+        {
+            await DisplayAlertAsync("Some files weren't added",
+                $"MIRA couldn't read {string.Join(", ", result.Failed.Take(5))}{(result.Failed.Count > 5 ? "…" : "")}. Check that the phone has free space and try again.",
+                "OK");
         }
     }
 }
