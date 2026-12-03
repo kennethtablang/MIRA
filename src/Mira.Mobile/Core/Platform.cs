@@ -1,0 +1,53 @@
+namespace Mira.Mobile.Core;
+
+/// <summary>Discovers eligible media and opens source files (FR-BKP-002, FR-BKP-010).</summary>
+public interface IMediaSource
+{
+    /// <summary>True when the app may read the photo and video library.</summary>
+    bool HasMediaAccess { get; }
+
+    /// <summary>Asks for media permissions. Returns whether access was granted (FR-BKP-012).</summary>
+    Task<bool> RequestMediaAccessAsync();
+
+    /// <summary>All photos and/or videos currently in the shared media library.</summary>
+    IReadOnlyList<QueueItem> Scan(bool photos, bool videos);
+
+    /// <summary>Opens the original bytes. Throws <see cref="FileNotFoundException"/> if the file no longer exists.</summary>
+    Stream Open(QueueItem item);
+}
+
+/// <summary>Device state that decides whether backup may run now (FR-UPL-012/013).</summary>
+public interface IDeviceConditions
+{
+    bool IsOnUnmeteredNetwork { get; }
+    bool IsOnline { get; }
+    bool IsCharging { get; }
+}
+
+/// <summary>Background scheduling through the OS (WorkManager on Android, FR-UPL-005).</summary>
+public interface IBackupScheduler
+{
+    /// <summary>(Re)applies the periodic and new-media triggers with the current Wi-Fi/charging constraints.</summary>
+    void Schedule(AppSettings settings);
+
+    /// <summary>Runs a backup pass soon, in the background, honouring the constraints.</summary>
+    void RunSoon(AppSettings settings);
+
+    void Cancel();
+}
+
+/// <summary>Saves restored files where the user can find them.</summary>
+public interface IFileSaver
+{
+    /// <summary>Creates a file in Downloads/MIRA and returns a stream plus a commit callback that makes it visible.</summary>
+    (Stream Stream, Func<bool, Task> Finish) CreateDownload(string fileName, string mimeType);
+}
+
+/// <summary>Reads a pairing QR code with the camera.</summary>
+public interface IQrScanner
+{
+    bool IsAvailable { get; }
+
+    /// <summary>Returns the raw QR text, or null if the user cancelled.</summary>
+    Task<string?> ScanAsync();
+}

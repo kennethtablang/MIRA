@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from './api'
+import { isHostIdle, onHostIdleChange } from './hostState'
 import type { StorageAvailability } from './types'
 
 export function formatBytes(bytes: number | null | undefined): string {
@@ -75,8 +76,17 @@ export function useData<T>(load: () => Promise<T>, intervalMs?: number) {
   useEffect(() => {
     void refresh()
     if (!intervalMs) return
-    const id = window.setInterval(() => void refresh(), intervalMs)
-    return () => window.clearInterval(id)
+    // Polling stops while the window is minimized or hidden and catches up as soon as it is visible.
+    const id = window.setInterval(() => {
+      if (!isHostIdle()) void refresh()
+    }, intervalMs)
+    const unsubscribe = onHostIdleChange((idle) => {
+      if (!idle) void refresh()
+    })
+    return () => {
+      window.clearInterval(id)
+      unsubscribe()
+    }
   }, [refresh, intervalMs])
 
   return { data, error, refresh }

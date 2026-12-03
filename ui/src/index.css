@@ -494,6 +494,11 @@ input:focus { border-bottom-color: var(--c); box-shadow: 0 1px 0 0 var(--c), 0 6
 @keyframes line-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
 
 /* ---------- Reduced motion: no decorative movement at all; static states stay fully readable. ---------- */
+/* Window minimized or hidden: freeze every animation so the compositor can idle (see hostState.ts). */
+html.host-idle *, html.host-idle *::before, html.host-idle *::after {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;

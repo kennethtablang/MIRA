@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:HudPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:pages="clr-namespace:Mira.Mobile.Pages"
+               x:Class="Mira.Mobile.Pages.QueuePage"
+               x:DataType="pages:QueuePage"
+               Title="Queue">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Padding="16,20,16,12" RowSpacing="12">
+    <Grid ColumnDefinitions="*,Auto">
+      <VerticalStackLayout>
+        <Label Text="UPLOAD QUEUE" Style="{StaticResource Title}" />
+        <Label Text="{Binding Summary}" Style="{StaticResource Mono}" />
+      </VerticalStackLayout>
+      <Button Grid.Column="1" Text="ADD FILES" Clicked="OnAddFilesClicked" VerticalOptions="Center"
+              SemanticProperties.Hint="Choose files on this phone to back up" />
+    </Grid>
+
+    <!-- Filter segments -->
+    <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
+      <Button Grid.Column="0" Text="ACTIVE" Clicked="OnFilterClicked" CommandParameter="active" BackgroundColor="{Binding ActiveTabColor}" Padding="4,8" FontSize="11" />
+      <Button Grid.Column="1" Text="PAUSED" Clicked="OnFilterClicked" CommandParameter="paused" BackgroundColor="{Binding PausedTabColor}" Padding="4,8" FontSize="11" />
+      <Button Grid.Column="2" Text="FAILED" Clicked="OnFilterClicked" CommandParameter="failed" BackgroundColor="{Binding FailedTabColor}" Padding="4,8" FontSize="11" />
+      <Button Grid.Column="3" Text="DONE" Clicked="OnFilterClicked" CommandParameter="done" BackgroundColor="{Binding DoneTabColor}" Padding="4,8" FontSize="11" />
+    </Grid>
+
+    <CollectionView Grid.Row="2" ItemsSource="{Binding Items}" SelectionMode="None">
+      <CollectionView.EmptyView>
+        <Label Text="{Binding EmptyText}" Style="{StaticResource Muted}" HorizontalTextAlignment="Center" Margin="0,40" />
+      </CollectionView.EmptyView>
+      <CollectionView.ItemsLayout>
+        <LinearItemsLayout Orientation="Vertical" ItemSpacing="8" />
+      </CollectionView.ItemsLayout>
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="pages:QueueRow">
+          <Border Style="{StaticResource Panel}" Padding="14,10">
+            <Border.GestureRecognizers>
+              <TapGestureRecognizer Tapped="OnRowTapped" CommandParameter="{Binding .}" />
+            </Border.GestureRecognizers>
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="2">
+              <Label Text="{Binding Name}" FontFamily="{StaticResource FontBodyBold}" FontSize="16" LineBreakMode="MiddleTruncation" />
+              <Label Grid.Column="1" Text="{Binding StatusText}" Style="{StaticResource Mono}" TextColor="{Binding StatusColor}" />
+              <Label Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Detail}" Style="{StaticResource Mono}" />
+              <ProgressBar Grid.Row="2" Grid.ColumnSpan="2" Progress="{Binding Progress}" IsVisible="{Binding ShowProgress}" HeightRequest="4" Margin="0,4,0,0" />
+              <Label Grid.Row="3" Grid.ColumnSpan="2" Text="{Binding Error}" TextColor="{StaticResource Danger}" FontSize="14" IsVisible="{Binding HasError}" />
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+
+    <Grid Grid.Row="3" ColumnDefinitions="*,*" ColumnSpacing="10">
+      <Button Text="{Binding PauseText}" Clicked="OnPauseClicked" />
+      <Button Grid.Column="1" Text="RETRY FAILED" Clicked="OnRetryClicked" IsEnabled="{Binding HasFailed}" />
+    </Grid>
+  </Grid>
+</pages:HudPage>

@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    MIRA for Android (SRS Phase 3). .NET MAUI, Android only for now.
+    Build a sideloadable APK:  dotnet publish src/Mira.Mobile -c Release -f net11.0-android
+    The mobile app targets the .NET 11 MAUI workload, so it opts out of the solution's central
+    package pins (which hold the desktop server on .NET 10).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <RootNamespace>Mira.Mobile</RootNamespace>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+
+    <ApplicationTitle>MIRA</ApplicationTitle>
+    <ApplicationId>app.mira.mobile</ApplicationId>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+
+    <!-- Android 10+: scoped storage, MediaStore downloads and ACCESS_MEDIA_LOCATION (SRS §16 item 3). -->
+    <SupportedOSPlatformVersion>29.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <!-- Release signing. Pass these on the command line (see README); never commit the keystore or its password. -->
+  <PropertyGroup Condition="'$(MiraKeystore)' != ''">
+    <AndroidKeyStore>true</AndroidKeyStore>
+    <AndroidSigningKeyStore>$(MiraKeystore)</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>mira</AndroidSigningKeyAlias>
+    <AndroidSigningStorePass>env:MIRA_KEYSTORE_PASS</AndroidSigningStorePass>
+    <AndroidSigningKeyPass>env:MIRA_KEYSTORE_PASS</AndroidSigningKeyPass>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#03070D" />
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#03070D" BaseSize="160,160" />
+    <MauiFont Include="Resources\Fonts\*" />
+    <MauiImage Include="Resources\Images\*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <PackageReference Include="Xamarin.AndroidX.Work.Runtime" Version="2.11.2.1" />
+    <PackageReference Include="Xamarin.GooglePlayServices.Code.Scanner" Version="116.1.0.17" />
+    <!-- Align transitive AndroidX versions: WorkManager pulls Fragment/Tracing 1.9/2.0 while MAUI pins the older -ktx
+         packages, which then define the same classes twice at dex time. -->
+    <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.0" />
+    <PackageReference Include="Xamarin.AndroidX.Tracing.Tracing.Ktx" Version="2.0.0" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:HudPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:pages="clr-namespace:Mira.Mobile.Pages"
+               x:Class="Mira.Mobile.Pages.HomePage"
+               x:DataType="pages:HomePage"
+               Title="Home">
+  <ScrollView>
+    <VerticalStackLayout Padding="16,20,16,24" Spacing="14">
+
+      <!-- Header -->
+      <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+        <Label Text="MIRA" Style="{StaticResource Title}" FontSize="26" />
+        <Label Grid.Row="1" Text="PERSONAL BACKUP NODE" Style="{StaticResource Eyebrow}" />
+        <HorizontalStackLayout Grid.Column="1" Grid.RowSpan="2" Spacing="8" VerticalOptions="Center">
+          <Ellipse WidthRequest="10" HeightRequest="10" Fill="{Binding LinkColor}" VerticalOptions="Center" />
+          <Label Text="{Binding LinkText}" Style="{StaticResource Mono}" TextColor="{Binding LinkColor}" VerticalOptions="Center"
+                 SemanticProperties.Description="{Binding LinkText, StringFormat='Server status: {0}'}" />
+        </HorizontalStackLayout>
+      </Grid>
+
+      <!-- Not paired -->
+      <Border Style="{StaticResource Panel}" IsVisible="{Binding IsUnpaired}">
+        <VerticalStackLayout Spacing="10">
+          <Label Text="LINK REQUIRED" Style="{StaticResource Eyebrow}" />
+          <Label Text="Pair this phone with MIRA on your PC. On the PC, open Devices › Pair a device, then scan the code." />
+          <Button Text="PAIR WITH PC" Style="{StaticResource Primary}" Clicked="OnPairClicked" />
+        </VerticalStackLayout>
+      </Border>
+
+      <!-- Server -->
+      <Border Style="{StaticResource Panel}" IsVisible="{Binding IsPaired}">
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
+          <Label Text="SERVER LINK" Style="{StaticResource Eyebrow}" />
+          <Label Grid.Row="1" Text="{Binding ServerName}" FontFamily="{StaticResource FontBodyBold}" FontSize="20" />
+          <Label Grid.Row="2" Text="{Binding ServerAddress}" Style="{StaticResource Mono}" />
+          <VerticalStackLayout Grid.Column="1" Grid.RowSpan="3" VerticalOptions="Center" HorizontalOptions="End">
+            <Label Text="AUTO BACKUP" Style="{StaticResource Eyebrow}" HorizontalOptions="End" />
+            <Switch IsToggled="{Binding BackupEnabled}" HorizontalOptions="End"
+                    SemanticProperties.Description="Automatic backup" />
+          </VerticalStackLayout>
+        </Grid>
+      </Border>
+
+      <!-- Activity -->
+      <Border Style="{StaticResource Panel}" IsVisible="{Binding IsPaired}">
+        <VerticalStackLayout Spacing="8">
+          <Label Text="TRANSFER" Style="{StaticResource Eyebrow}" />
+          <Label Text="{Binding ActivityTitle}" FontFamily="{StaticResource FontBodyBold}" FontSize="18" LineBreakMode="MiddleTruncation" />
+          <ProgressBar Progress="{Binding ActivityProgress}" IsVisible="{Binding IsRunning}" HeightRequest="6" />
+          <Label Text="{Binding ActivityDetail}" Style="{StaticResource Mono}" IsVisible="{Binding IsRunning}" />
+          <Label Text="{Binding Notice}" TextColor="{Binding NoticeColor}" FontSize="15" IsVisible="{Binding HasNotice}" />
+        </VerticalStackLayout>
+      </Border>
+
+      <!-- Stats -->
+      <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12" IsVisible="{Binding IsPaired}">
+        <Border Style="{StaticResource Panel}">
+          <VerticalStackLayout>
+            <Label Text="PENDING" Style="{StaticResource Eyebrow}" />
+            <Label Text="{Binding PendingCount}" Style="{StaticResource BigNumber}" />
+            <Label Text="{Binding PendingSize}" Style="{StaticResource Mono}" />
+          </VerticalStackLayout>
+        </Border>
+        <Border Grid.Column="1" Style="{StaticResource Panel}">
+          <VerticalStackLayout>
+            <Label Text="LAST BACKUP" Style="{StaticResource Eyebrow}" />
+            <Label Text="{Binding LastBackup}" Style="{StaticResource BigNumber}" FontSize="18" Margin="0,6,0,0" />
+          </VerticalStackLayout>
+        </Border>
+        <Border Grid.Row="1" Style="{StaticResource Panel}">
+          <VerticalStackLayout>
+            <Label Text="BACKED UP" Style="{StaticResource Eyebrow}" />
+            <Label Text="{Binding CompletedCount}" Style="{StaticResource BigNumber}" TextColor="{StaticResource Success}" />
+          </VerticalStackLayout>
+        </Border>
+        <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource Panel}">
+          <VerticalStackLayout>
+            <Label Text="NEEDS ATTENTION" Style="{StaticResource Eyebrow}" />
+            <Label Text="{Binding AttentionCount}" Style="{StaticResource BigNumber}" TextColor="{Binding AttentionColor}" />
+          </VerticalStackLayout>
+        </Border>
+      </Grid>
+
+      <Button Text="BACK UP NOW" Style="{StaticResource Primary}" Clicked="OnBackupNowClicked" IsVisible="{Binding IsPaired}" IsEnabled="{Binding IsIdle}" />
+      <Button Text="{Binding PauseText}" Clicked="OnPauseClicked" IsVisible="{Binding IsPaired}" />
+      <Button Text="ALLOW PHOTO ACCESS" Clicked="OnAllowMediaClicked" IsVisible="{Binding NeedsMediaAccess}" />
+    </VerticalStackLayout>
+  </ScrollView>
+</pages:HudPage>

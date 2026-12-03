@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:HudPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:pages="clr-namespace:Mira.Mobile.Pages"
+               x:Class="Mira.Mobile.Pages.LibraryPage"
+               x:DataType="pages:LibraryPage"
+               Title="Library">
+  <Grid RowDefinitions="Auto,Auto,Auto,*" Padding="16,20,16,12" RowSpacing="10">
+    <VerticalStackLayout>
+      <Label Text="BACKUP LIBRARY" Style="{StaticResource Title}" />
+      <Label Text="{Binding Summary}" Style="{StaticResource Mono}" />
+    </VerticalStackLayout>
+
+    <SearchBar Grid.Row="1" Placeholder="Search file names" Text="{Binding Search}" SearchButtonPressed="OnSearch" />
+
+    <Grid Grid.Row="2" ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
+      <Button Grid.Column="0" Text="ALL" Clicked="OnCategoryClicked" CommandParameter="" BackgroundColor="{Binding AllColor}" Padding="4,8" FontSize="11" />
+      <Button Grid.Column="1" Text="PHOTOS" Clicked="OnCategoryClicked" CommandParameter="Photo" BackgroundColor="{Binding PhotoColor}" Padding="4,8" FontSize="11" />
+      <Button Grid.Column="2" Text="VIDEOS" Clicked="OnCategoryClicked" CommandParameter="Video" BackgroundColor="{Binding VideoColor}" Padding="4,8" FontSize="11" />
+      <Button Grid.Column="3" Text="DOCS" Clicked="OnCategoryClicked" CommandParameter="Document" BackgroundColor="{Binding DocColor}" Padding="4,8" FontSize="11" />
+    </Grid>
+
+    <RefreshView Grid.Row="3" IsRefreshing="{Binding IsLoading}" Command="{Binding ReloadCommand}">
+      <CollectionView ItemsSource="{Binding Items}" SelectionMode="None" RemainingItemsThreshold="10" RemainingItemsThresholdReached="OnLoadMore">
+        <CollectionView.EmptyView>
+          <Label Text="{Binding EmptyText}" Style="{StaticResource Muted}" HorizontalTextAlignment="Center" Margin="0,40" />
+        </CollectionView.EmptyView>
+        <CollectionView.ItemsLayout>
+          <LinearItemsLayout Orientation="Vertical" ItemSpacing="8" />
+        </CollectionView.ItemsLayout>
+        <CollectionView.ItemTemplate>
+          <DataTemplate x:DataType="pages:LibraryRow">
+            <Border Style="{StaticResource Panel}" Padding="14,10">
+              <Border.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnRowTapped" CommandParameter="{Binding .}" />
+              </Border.GestureRecognizers>
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <Label Text="{Binding Badge}" Style="{StaticResource Mono}" TextColor="{StaticResource Accent}" WidthRequest="44" VerticalOptions="Center" />
+                <VerticalStackLayout Grid.Column="1">
+                  <Label Text="{Binding Item.Name}" FontFamily="{StaticResource FontBodyBold}" LineBreakMode="MiddleTruncation" />
+                  <Label Text="{Binding Detail}" Style="{StaticResource Mono}" />
+                </VerticalStackLayout>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </CollectionView.ItemTemplate>
+      </CollectionView>
+    </RefreshView>
+
+    <!-- Download progress overlay -->
+    <Border Grid.Row="3" Style="{StaticResource Panel}" BackgroundColor="#E6050C14" VerticalOptions="End" IsVisible="{Binding IsDownloading}">
+      <VerticalStackLayout Spacing="6">
+        <Label Text="{Binding DownloadTitle}" FontFamily="{StaticResource FontBodyBold}" LineBreakMode="MiddleTruncation" />
+        <ProgressBar Progress="{Binding DownloadProgress}" HeightRequest="6" />
+        <Button Text="CANCEL" Clicked="OnCancelDownload" />
+      </VerticalStackLayout>
+    </Border>
+  </Grid>
+</pages:HudPage>

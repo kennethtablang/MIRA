@@ -31,9 +31,12 @@ public sealed class MiraTestHost : IAsyncDisposable
 
     private readonly List<HttpClient> _clients = [];
 
-    private MiraTestHost(string root)
+    private readonly int _chunkSize;
+
+    private MiraTestHost(string root, int chunkSize)
     {
         Root = root;
+        _chunkSize = chunkSize;
         Volumes = new FakeVolumeProvider();
         Volume = Volumes.Add(VolumeId, Path.Combine(root, "ExternalDrive"), "Backup Drive");
     }
@@ -46,10 +49,10 @@ public sealed class MiraTestHost : IAsyncDisposable
     public HttpClient Admin { get; private set; } = null!;
     public int DevicePort { get; private set; }
 
-    public static async Task<MiraTestHost> StartAsync()
+    public static async Task<MiraTestHost> StartAsync(int chunkSize = ChunkSize)
     {
         var root = Path.Combine(Path.GetTempPath(), "mira-tests", Guid.NewGuid().ToString("N"));
-        var test = new MiraTestHost(root);
+        var test = new MiraTestHost(root, chunkSize);
         await test.StartHostAsync();
         return test;
     }
@@ -88,7 +91,7 @@ public sealed class MiraTestHost : IAsyncDisposable
             EnableFileLogging = false,
             ConfigureUploads = o =>
             {
-                o.ChunkSizeBytes = ChunkSize;
+                o.ChunkSizeBytes = _chunkSize;
                 o.FreeSpaceReserveBytes = 0;
                 o.MaxActiveSessionsPerDevice = 3;
             },

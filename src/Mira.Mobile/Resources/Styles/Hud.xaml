@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  "Holographic Command Center" tokens for mobile, matching the desktop UI (ui/src/index.css):
+  cyan on void, chamfered panels, Orbitron for display, Rajdhani for body, Share Tech Mono for data.
+  Text colours keep WCAG AA contrast on the void background. No decorative animation.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                    xmlns:hud="clr-namespace:Mira.Mobile.Hud">
+
+  <Color x:Key="Void">#03070D</Color>
+  <Color x:Key="VoidRaised">#050C14</Color>
+  <Color x:Key="PanelFill">#0A00E5FF</Color>
+  <Color x:Key="Accent">#00E5FF</Color>
+  <Color x:Key="AccentDim">#2600E5FF</Color>
+  <Color x:Key="Amber">#FFB300</Color>
+  <Color x:Key="Danger">#FF3D3D</Color>
+  <Color x:Key="Success">#00FFA3</Color>
+  <Color x:Key="Text">#D8FBFF</Color>
+  <Color x:Key="Text2">#8CC7D3</Color>
+  <Color x:Key="Text3">#5E929E</Color>
+  <Color x:Key="Line">#6100E5FF</Color>
+  <Color x:Key="LineFaint">#2400E5FF</Color>
+
+  <x:String x:Key="FontDisplay">Orbitron</x:String>
+  <x:String x:Key="FontBody">Rajdhani</x:String>
+  <x:String x:Key="FontBodyBold">RajdhaniBold</x:String>
+  <x:String x:Key="FontMono">ShareTechMono</x:String>
+
+  <Style TargetType="ContentPage" ApplyToDerivedTypes="True">
+    <Setter Property="BackgroundColor" Value="{StaticResource Void}" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+
+  <Style TargetType="Label">
+    <Setter Property="TextColor" Value="{StaticResource Text}" />
+    <Setter Property="FontFamily" Value="{StaticResource FontBody}" />
+    <Setter Property="FontSize" Value="16" />
+  </Style>
+
+  <Style x:Key="Title" TargetType="Label">
+    <Setter Property="FontFamily" Value="{StaticResource FontDisplay}" />
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="CharacterSpacing" Value="3" />
+    <Setter Property="TextColor" Value="{StaticResource Accent}" />
+  </Style>
+
+  <!-- Small caps label above a panel's content, like the desktop panel headers. -->
+  <Style x:Key="Eyebrow" TargetType="Label">
+    <Setter Property="FontFamily" Value="{StaticResource FontDisplay}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="CharacterSpacing" Value="2" />
+    <Setter Property="TextColor" Value="{StaticResource Text2}" />
+    <Setter Property="TextTransform" Value="Uppercase" />
+  </Style>
+
+  <Style x:Key="Muted" TargetType="Label">
+    <Setter Property="TextColor" Value="{StaticResource Text2}" />
+    <Setter Property="FontSize" Value="14" />
+  </Style>
+
+  <Style x:Key="Mono" TargetType="Label">
+    <Setter Property="FontFamily" Value="{StaticResource FontMono}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="TextColor" Value="{StaticResource Text2}" />
+  </Style>
+
+  <Style x:Key="BigNumber" TargetType="Label">
+    <Setter Property="FontFamily" Value="{StaticResource FontDisplay}" />
+    <Setter Property="FontSize" Value="26" />
+    <Setter Property="TextColor" Value="{StaticResource Text}" />
+  </Style>
+
+  <!-- Chamfered glass panel. -->
+  <Style x:Key="Panel" TargetType="Border">
+    <Setter Property="Stroke" Value="{StaticResource Line}" />
+    <Setter Property="StrokeThickness" Value="1" />
+    <Setter Property="Background" Value="{StaticResource PanelFill}" />
+    <Setter Property="Padding" Value="16,14" />
+    <Setter Property="StrokeShape">
+      <Setter.Value>
+        <hud:ChamferShape Cut="14" />
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="Button">
+    <Setter Property="FontFamily" Value="{StaticResource FontDisplay}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="CharacterSpacing" Value="1.5" />
+    <Setter Property="TextColor" Value="{StaticResource Accent}" />
+    <Setter Property="BackgroundColor" Value="{StaticResource AccentDim}" />
+    <Setter Property="BorderColor" Value="{StaticResource Line}" />
+    <Setter Property="BorderWidth" Value="1" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="MinimumHeightRequest" Value="48" />
+    <Setter Property="Padding" Value="16,10" />
+    <Setter Property="VisualStateManager.VisualStateGroups">
+      <VisualStateGroupList>
+        <VisualStateGroup x:Name="CommonStates">
+          <VisualState x:Name="Normal" />
+          <VisualState x:Name="Disabled">
+            <VisualState.Setters>
+              <Setter Property="TextColor" Value="{StaticResource Text3}" />
+              <Setter Property="BorderColor" Value="{StaticResource LineFaint}" />
+              <Setter Property="BackgroundColor" Value="Transparent" />
+            </VisualState.Setters>
+          </VisualState>
+        </VisualStateGroup>
+      </VisualStateGroupList>
+    </Setter>
+  </Style>
+
+  <Style x:Key="Primary" TargetType="Button">
+    <Setter Property="FontFamily" Value="{StaticResource FontDisplay}" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="CharacterSpacing" Value="2" />
+    <Setter Property="TextColor" Value="{StaticResource Void}" />
+    <Setter Property="BackgroundColor" Value="{StaticResource Accent}" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="MinimumHeightRequest" Value="52" />
+    <Setter Property="VisualStateManager.VisualStateGroups">
+      <VisualStateGroupList>
+        <VisualStateGroup x:Name="CommonStates">
+          <VisualState x:Name="Normal" />
+          <VisualState x:Name="Disabled">
+            <VisualState.Setters>
+              <Setter Property="TextColor" Value="{StaticResource Text3}" />
+              <Setter Property="BackgroundColor" Value="{StaticResource AccentDim}" />
+            </VisualState.Setters>
+          </VisualState>
+        </VisualStateGroup>
+      </VisualStateGroupList>
+    </Setter>
+  </Style>
+
+  <Style x:Key="DangerButton" TargetType="Button">
+    <Setter Property="FontFamily" Value="{StaticResource FontDisplay}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="TextColor" Value="{StaticResource Danger}" />
+    <Setter Property="BackgroundColor" Value="Transparent" />
+    <Setter Property="BorderColor" Value="{StaticResource Danger}" />
+    <Setter Property="BorderWidth" Value="1" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="MinimumHeightRequest" Value="48" />
+  </Style>
+
+  <Style TargetType="Entry">
+    <Setter Property="TextColor" Value="{StaticResource Text}" />
+    <Setter Property="PlaceholderColor" Value="{StaticResource Text3}" />
+    <Setter Property="FontFamily" Value="{StaticResource FontMono}" />
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="BackgroundColor" Value="{StaticResource VoidRaised}" />
+    <Setter Property="MinimumHeightRequest" Value="48" />
+  </Style>
+
+  <Style TargetType="SearchBar">
+    <Setter Property="TextColor" Value="{StaticResource Text}" />
+    <Setter Property="PlaceholderColor" Value="{StaticResource Text3}" />
+    <Setter Property="CancelButtonColor" Value="{StaticResource Accent}" />
+    <Setter Property="FontFamily" Value="{StaticResource FontBody}" />
+    <Setter Property="BackgroundColor" Value="{StaticResource VoidRaised}" />
+  </Style>
+
+  <Style TargetType="Switch">
+    <Setter Property="OnColor" Value="{StaticResource AccentDim}" />
+    <Setter Property="ThumbColor" Value="{StaticResource Accent}" />
+  </Style>
+
+  <Style TargetType="ProgressBar">
+    <Setter Property="ProgressColor" Value="{StaticResource Accent}" />
+    <Setter Property="BackgroundColor" Value="{StaticResource LineFaint}" />
+  </Style>
+
+  <Style TargetType="ActivityIndicator">
+    <Setter Property="Color" Value="{StaticResource Accent}" />
+  </Style>
+
+  <Style TargetType="RefreshView">
+    <Setter Property="RefreshColor" Value="{StaticResource Accent}" />
+    <Setter Property="BackgroundColor" Value="{StaticResource Void}" />
+  </Style>
+
+  <Style TargetType="Shell" ApplyToDerivedTypes="True">
+    <Setter Property="Shell.BackgroundColor" Value="{StaticResource Void}" />
+    <Setter Property="Shell.ForegroundColor" Value="{StaticResource Accent}" />
+    <Setter Property="Shell.TitleColor" Value="{StaticResource Accent}" />
+    <Setter Property="Shell.NavBarHasShadow" Value="False" />
+    <Setter Property="Shell.TabBarBackgroundColor" Value="{StaticResource VoidRaised}" />
+    <Setter Property="Shell.TabBarForegroundColor" Value="{StaticResource Accent}" />
+    <Setter Property="Shell.TabBarTitleColor" Value="{StaticResource Accent}" />
+    <Setter Property="Shell.TabBarUnselectedColor" Value="{StaticResource Text3}" />
+  </Style>
+</ResourceDictionary>

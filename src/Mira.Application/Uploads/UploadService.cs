@@ -26,7 +26,7 @@ public sealed class UploadService(
     TimeProvider clock,
     ILogger<UploadService> logger)
 {
-    private const int CopyBufferSize = 128 * 1024;
+    private const int CopyBufferSize = 1024 * 1024;
     private const int ErrorDiskFull = unchecked((int)0x80070070);
     private const int ErrorHandleDiskFull = unchecked((int)0x80070027);
 
@@ -149,7 +149,7 @@ public sealed class UploadService(
     /// A chunk is recorded only if exactly the expected number of bytes arrived and, when supplied,
     /// its SHA-256 matches. Re-sending a chunk simply overwrites it, so retries are safe.
     /// </summary>
-    public async Task<UploadSessionDto> ReceiveChunkAsync(
+    public async Task<ChunkReceivedDto> ReceiveChunkAsync(
         DeviceIdentity device, Guid uploadId, int chunkIndex, Stream body, long? contentLength, string? chunkSha256, CancellationToken ct)
     {
         using var _ = await locks.AcquireAsync(uploadId, ct);
@@ -191,12 +191,17 @@ public sealed class UploadService(
             file.Position = (long)chunkIndex * session.ChunkSize;
             using var incremental = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             long total = 0;
-            while (true)
+            var filled = 0;
+            var ended = false;
+            while (!ended)
             {
+                // Request bodies arrive in small pieces (one TLS record is at most 16 KiB). Coalesce them so
+                // the unbuffered staging file sees few large writes instead of hundreds of small ones,
+                // which matters on USB drives (NFR-PER-006).
                 int read;
                 try
                 {
-                    read = await body.ReadAsync(buffer.AsMemory(0, CopyBufferSize), ct);
+                    read = await body.ReadAsync(buffer.AsMemory(filled, CopyBufferSize - filled), ct);
                 }
                 catch (Exception ex) when (ex is IOException or OperationCanceledException)
                 {
@@ -204,20 +209,22 @@ public sealed class UploadService(
                         $"The transfer of chunk {chunkIndex} was interrupted. Resend the chunk.");
                 }
 
-                if (read == 0)
-                {
-                    break;
-                }
+                ended = read == 0;
+                filled += read;
 
                 // Never write past this chunk's boundary: that would corrupt the next chunk.
-                if (total + read > expectedLength)
+                if (total + filled > expectedLength)
                 {
                     throw MiraException.Validation($"Chunk {chunkIndex} is larger than the expected {expectedLength} bytes.");
                 }
 
-                await WriteAsync(file, buffer.AsMemory(0, read), ct);
-                incremental.AppendData(buffer, 0, read);
-                total += read;
+                if (filled > 0 && (ended || filled == CopyBufferSize))
+                {
+                    await WriteAsync(file, buffer.AsMemory(0, filled), ct);
+                    incremental.AppendData(buffer, 0, filled);
+                    total += filled;
+                    filled = 0;
+                }
             }
 
             if (total != expectedLength)
@@ -276,7 +283,11 @@ public sealed class UploadService(
         session.UpdatedAt = now;
         session.ExpiresAt = now + options.Value.SessionLifetime;
         await db.SaveChangesAsync(CancellationToken.None);
-        return await ToDtoAsync(session, ct);
+
+        // A small acknowledgement instead of the full chunk list: listing every received chunk on each
+        // PUT made a large upload cost O(chunks²). Clients resume with GET /uploads/{id}.
+        var receivedChunks = await db.UploadChunks.CountAsync(c => c.UploadSessionId == session.Id, CancellationToken.None);
+        return new ChunkReceivedDto(session.Id, chunkIndex, hash, session.ReceivedBytes, receivedChunks, session.TotalChunks, session.ExpiresAt);
     }
 
     /// <summary>Verifies and finalizes an upload. Idempotent: completing a completed upload returns the same result.</summary>

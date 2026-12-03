@@ -92,6 +92,7 @@ public partial class MainWindow : Window
             {
                 type = "window",
                 maximized = WindowState == WindowState.Maximized,
+                minimized = WindowState == WindowState.Minimized, // the UI pauses polling and animation
                 active = IsActive,
             }));
         }

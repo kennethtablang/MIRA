@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:HudPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:pages="clr-namespace:Mira.Mobile.Pages"
+               x:Class="Mira.Mobile.Pages.PairPage"
+               x:DataType="pages:PairPage"
+               Shell.NavBarIsVisible="True"
+               Shell.TabBarIsVisible="False"
+               Title="Pair with PC">
+  <ScrollView>
+    <VerticalStackLayout Padding="16,16,16,24" Spacing="14">
+      <Label Text="LINK THIS PHONE" Style="{StaticResource Title}" />
+      <Label Style="{StaticResource Muted}"
+             Text="On the PC, open MIRA › Devices › Pair a device. A one-time code and QR code appear for 10 minutes." />
+
+      <Border Style="{StaticResource Panel}">
+        <VerticalStackLayout Spacing="8">
+          <Label Text="THIS PHONE'S NAME" Style="{StaticResource Eyebrow}" />
+          <Entry Text="{Binding DeviceName}" MaxLength="100" Placeholder="e.g. Pixel 8" />
+        </VerticalStackLayout>
+      </Border>
+
+      <Button Text="SCAN QR CODE" Style="{StaticResource Primary}" Clicked="OnScanClicked" IsEnabled="{Binding IsIdle}" IsVisible="{Binding CanScan}" />
+
+      <Border Style="{StaticResource Panel}">
+        <VerticalStackLayout Spacing="8">
+          <Label Text="OR ENTER IT MANUALLY" Style="{StaticResource Eyebrow}" />
+          <Label Text="PC address (shown under the QR code)" Style="{StaticResource Muted}" />
+          <Entry Text="{Binding Address}" Placeholder="192.168.1.20" Keyboard="Url" />
+          <Label Text="Port" Style="{StaticResource Muted}" />
+          <Entry Text="{Binding Port}" Keyboard="Numeric" MaxLength="5" />
+          <Label Text="Pairing code" Style="{StaticResource Muted}" />
+          <Entry Text="{Binding Code}" Placeholder="ABCD-EFGH" MaxLength="9" Keyboard="Text" />
+          <Button Text="CONNECT" Clicked="OnManualClicked" IsEnabled="{Binding IsIdle}" />
+        </VerticalStackLayout>
+      </Border>
+
+      <ActivityIndicator IsRunning="{Binding IsWorking}" IsVisible="{Binding IsWorking}" />
+      <Label Text="{Binding Status}" TextColor="{Binding StatusColor}" FontSize="15" IsVisible="{Binding HasStatus}" />
+    </VerticalStackLayout>
+  </ScrollView>
+</pages:HudPage>

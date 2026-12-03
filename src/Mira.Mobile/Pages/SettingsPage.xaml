@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:HudPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:pages="clr-namespace:Mira.Mobile.Pages"
+               x:Class="Mira.Mobile.Pages.SettingsPage"
+               x:DataType="pages:SettingsPage"
+               Title="Settings">
+  <ScrollView>
+    <VerticalStackLayout Padding="16,20,16,24" Spacing="14">
+      <Label Text="SETTINGS" Style="{StaticResource Title}" />
+
+      <!-- Backup settings (SRS §5.1 mobile item 2) -->
+      <Border Style="{StaticResource Panel}">
+        <VerticalStackLayout Spacing="4">
+          <Label Text="BACKUP" Style="{StaticResource Eyebrow}" />
+          <Grid ColumnDefinitions="*,Auto" MinimumHeightRequest="48">
+            <Label Text="Automatic backup" VerticalOptions="Center" />
+            <Switch Grid.Column="1" IsToggled="{Binding BackupEnabled}" SemanticProperties.Description="Automatic backup" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto" MinimumHeightRequest="48">
+            <Label Text="Photos" VerticalOptions="Center" />
+            <Switch Grid.Column="1" IsToggled="{Binding IncludePhotos}" SemanticProperties.Description="Back up photos" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto" MinimumHeightRequest="48">
+            <Label Text="Videos" VerticalOptions="Center" />
+            <Switch Grid.Column="1" IsToggled="{Binding IncludeVideos}" SemanticProperties.Description="Back up videos" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" MinimumHeightRequest="48">
+            <Label Text="Wi-Fi only" VerticalOptions="Center" />
+            <Label Grid.Row="1" Text="Don't use mobile data for backups" Style="{StaticResource Muted}" />
+            <Switch Grid.Column="1" Grid.RowSpan="2" IsToggled="{Binding WifiOnly}" SemanticProperties.Description="Wi-Fi only" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" MinimumHeightRequest="48">
+            <Label Text="Only while charging" VerticalOptions="Center" />
+            <Label Grid.Row="1" Text="Saves battery on large backups" Style="{StaticResource Muted}" />
+            <Switch Grid.Column="1" Grid.RowSpan="2" IsToggled="{Binding ChargingOnly}" SemanticProperties.Description="Only while charging" />
+          </Grid>
+          <Label Text="{Binding MediaAccessText}" TextColor="{Binding MediaAccessColor}" FontSize="14" Margin="0,6,0,0" />
+          <Button Text="ALLOW PHOTO ACCESS" Clicked="OnAllowMediaClicked" IsVisible="{Binding NeedsMediaAccess}" />
+          <Button Text="SCAN FOR NEW MEDIA" Clicked="OnScanClicked" Margin="0,6,0,0" />
+        </VerticalStackLayout>
+      </Border>
+
+      <!-- Server connection (SRS §5.1 mobile item 5) -->
+      <Border Style="{StaticResource Panel}">
+        <VerticalStackLayout Spacing="6">
+          <Label Text="SERVER CONNECTION" Style="{StaticResource Eyebrow}" />
+          <Label Text="{Binding ServerName}" FontFamily="{StaticResource FontBodyBold}" FontSize="20" />
+          <Label Text="{Binding ServerAddresses}" Style="{StaticResource Mono}" IsVisible="{Binding IsPaired}" />
+          <Label Text="CERTIFICATE (SHA-256)" Style="{StaticResource Eyebrow}" Margin="0,6,0,0" IsVisible="{Binding IsPaired}" />
+          <Label Text="{Binding Fingerprint}" Style="{StaticResource Mono}" FontSize="11" IsVisible="{Binding IsPaired}" />
+          <Label Text="{Binding DeviceLine}" Style="{StaticResource Muted}" IsVisible="{Binding IsPaired}" />
+          <Label Text="{Binding TestResult}" TextColor="{Binding TestColor}" FontSize="15" IsVisible="{Binding HasTestResult}" />
+          <Button Text="TEST CONNECTION" Clicked="OnTestClicked" IsVisible="{Binding IsPaired}" IsEnabled="{Binding IsNotTesting}" />
+          <Button Text="{Binding PairButtonText}" Style="{StaticResource Primary}" Clicked="OnPairClicked" />
+          <Button Text="UNPAIR THIS PHONE" Style="{StaticResource DangerButton}" Clicked="OnForgetClicked" IsVisible="{Binding IsPaired}" />
+        </VerticalStackLayout>
+      </Border>
+
+      <Border Style="{StaticResource Panel}">
+        <VerticalStackLayout Spacing="6">
+          <Label Text="IF MIRA CAN'T CONNECT" Style="{StaticResource Eyebrow}" />
+          <Label Style="{StaticResource Muted}"
+                 Text="1. Make sure MIRA is running on the PC and its device service is started.&#10;2. Connect the phone to the same Wi-Fi network as the PC (or your private VPN).&#10;3. Allow MIRA through Windows Firewall for private networks.&#10;4. If the PC's address changed, MIRA tries every address it knows. If it still fails, pair again." />
+        </VerticalStackLayout>
+      </Border>
+
+      <Label Text="{Binding VersionText}" Style="{StaticResource Mono}" HorizontalOptions="Center" />
+    </VerticalStackLayout>
+  </ScrollView>
+</pages:HudPage>

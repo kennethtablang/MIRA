@@ -131,6 +131,35 @@ public sealed class ServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Multi_megabyte_chunks_are_written_intact_and_acknowledged_compactly()
+    {
+        // Chunks larger than the server's 1 MiB write buffer exercise the coalescing write path.
+        const int bigChunk = 2 * 1024 * 1024 + 4096;
+        await using var host = await MiraTestHost.StartAsync(bigChunk);
+        await host.ConfigureDestinationAsync();
+        var (device, _) = await host.PairDeviceAsync("Pixel 9");
+        var content = RandomBytes(bigChunk * 2 + 777);
+        var session = await CreateUploadAsync(device, "clip.mp4", content);
+        Assert.Equal(3, session.TotalChunks);
+
+        var acks = new List<ChunkReceivedDto>();
+        foreach (var i in Enumerable.Range(0, session.TotalChunks))
+        {
+            acks.Add(await ReadAsync<ChunkReceivedDto>(await SendChunkAsync(device, session, content, i)));
+        }
+
+        Assert.Equal([1, 2, 3], acks.Select(a => a.ReceivedChunks));
+        Assert.All(acks, a => Assert.Equal(3, a.TotalChunks));
+        Assert.Equal(content.Length, acks[^1].ReceivedBytes);
+        Assert.Equal(Sha256(content.AsSpan(bigChunk * 2).ToArray()), acks[^1].Sha256);
+
+        var done = await ReadAsync<UploadCompletedDto>(await device.PostAsync($"/api/v1/uploads/{session.UploadId}/complete", null));
+        Assert.Equal(Sha256(content), done.Sha256);
+        var stored = Directory.GetFiles(Path.Combine(host.DestinationRoot, "Library"), "clip.mp4", SearchOption.AllDirectories);
+        Assert.Equal(content, await File.ReadAllBytesAsync(Assert.Single(stored)));
+    }
+
+    [Fact]
     public async Task Zero_byte_files_can_be_backed_up()
     {
         await _host.ConfigureDestinationAsync();

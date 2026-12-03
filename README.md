@@ -1,8 +1,8 @@
 # MIRA
 
 Self-hosted personal backup server: phones back up to a drive attached to your Windows PC.
-See the SRS (v1.1) for requirements. This repository currently implements **Phase 1, the Windows Server Foundation**,
-plus the desktop shell and a working dashboard (most of the Phase 2 screens).
+See the SRS (v1.1) for requirements. This repository implements **Phase 1** (Windows server foundation), the desktop
+shell and dashboard (most of **Phase 2**), and a first **Phase 3** Android app (`src/Mira.Mobile`).
 
 ## Layout
 
@@ -13,6 +13,7 @@ src/
   Mira.Infrastructure  SQLite (EF Core + migrations), Windows volume discovery (volume GUID + serial).
   Mira.Server          In-process ASP.NET Core: admin host + device host, auth, errors, background services.
   Mira.Desktop         WPF + WebView2 shell → MIRA.exe. Owns the server lifetime.
+  Mira.Mobile          .NET MAUI Android app (net11.0-android, Android 10+). Not in MIRA.slnx (needs the Android workload).
 ui/                    React + TypeScript (Vite) dashboard, copied into MIRA.exe's wwwroot.
 tests/Mira.Tests       xUnit: unit tests + integration tests against the real Kestrel hosts.
 ```
@@ -46,6 +47,9 @@ MIRA.exe (one process)
    file from same-volume staging into the library and records the metadata. Only then does it return 200. Completing an
    upload again returns the same result.
 
+Step 2 answers with a small acknowledgement, `{ uploadId, chunkIndex, sha256, receivedBytes, receivedChunks, totalChunks, expiresAt }`.
+It does not return the list of received chunks; step 3 does that.
+
 A client should mark a file as backed up **only after step 4 returns 200** (BR-005).
 
 Errors use one problem+json shape, `{ code, detail, correlationId, ... }`, with the codes from SRS §10, such as
@@ -68,7 +72,7 @@ falls back to another drive (BR-004).
 ## Develop
 
 ```powershell
-dotnet test                                   # 57 tests, including end-to-end upload and crash recovery
+dotnet test                                   # 58 tests, including end-to-end upload and crash recovery
 dotnet run --project src/Mira.Desktop         # Debug: Data\ next to the exe, Swagger on both hosts at /swagger
 ```
 
@@ -116,6 +120,42 @@ It needs no admin rights. Copy the folder anywhere writable and run `MIRA.exe`.
 * This build requires the **WebView2 Evergreen Runtime**, which is preinstalled on Windows 11 and most Windows 10 machines.
   If it's missing, the server still runs and the window explains how to install it.
 
+## Android app (`src/Mira.Mobile`)
+
+* **Pairing:** scan the QR code from Devices › Pair a device. Google's code scanner shows the camera UI, so MIRA needs
+  no camera permission. The app pins the certificate fingerprint from the QR code and tries every address the QR code
+  lists. Without Play services, the user types the address and code instead, and confirms the fingerprint against
+  Settings › Certificate fingerprint on the PC (trust on first use). The device token is kept in `SecureStorage`
+  (Android Keystore). `allowBackup` is off.
+* **Discovery:** MediaStore photos and videos. Each version of a file (MediaStore id, modified time and size) is queued
+  once. `ACCESS_MEDIA_LOCATION` plus `setRequireOriginal` give unredacted originals, so EXIF location is kept (FR-BKP-008).
+  Manual import copies the picked files into private storage first, so their uploads can resume after a restart.
+* **Queue and engine:** a SQLite queue tracks Pending, Uploading, Paused, Failed and Completed. Uploads run one file at a
+  time: hash, create or resume the session, send only the missing chunks, complete. An item is Completed only after the
+  completion response. Server-wide problems (offline, storage unavailable, storage full) stop the run and keep the jobs.
+  A failed file is retried up to 3 times.
+* **Scheduling:** WorkManager runs hourly, when new photos or videos appear, and on demand. Wi-Fi only and charging only
+  are WorkManager constraints. Each worker has an 8-minute budget and hands the rest to a follow-up worker. While the
+  app is open, it uploads directly.
+
+Build and run (Visual Studio finds the JDK and SDK itself; on the CLI pass them):
+
+```powershell
+dotnet build src/Mira.Mobile -c Debug -p:JavaSdkDirectory="C:\Program Files\Android\openjdk\jdk-21.0.8" `
+  -p:AndroidSdkDirectory="C:\Program Files (x86)\Androidndroid-sdk"
+```
+
+Release APK (sideload). **Keep the keystore and its password.** Updates must be signed with the same key, or Android
+refuses to install them over the existing app.
+
+```powershell
+$env:MIRA_KEYSTORE_PASS = Get-Content $HOME\.mira\mira-release.keystore.pass
+dotnet publish src/Mira.Mobile -c Release -f net11.0-android -p:MiraKeystore="$HOME\.mira\mira-release.keystore" `
+  -p:JavaSdkDirectory=... -p:AndroidSdkDirectory=... -o artifacts/MIRA-android
+```
+
+Not done yet: a share-sheet target (FR-BKP-007), progress notifications, and in-app thumbnails.
+
 ## Decisions taken for open SRS items (§16)
 
 | # | Decision (changeable) |
@@ -126,8 +166,9 @@ It needs no admin rights. Copy the folder anywhere writable and run `MIRA.exe`.
 | 10 | Idle incomplete uploads expire after 3 days, and orphaned staging files are removed after 6 hours. History is kept indefinitely for now. |
 | — | Temporary upload data is kept on the **destination volume** (`.mira\staging`), not in `Data\`. That keeps finalization an atomic move and means nothing is written to the system drive when the external drive is gone (FR-STO-012). |
 | — | Device API callers only see their own device's backups. The owner sees everything in the desktop UI. |
+| 1, 3 | The first mobile release is Android only. The minimum is Android 10 (API 29) for scoped storage, MediaStore downloads and `ACCESS_MEDIA_LOCATION`. |
 
 ## Next
 
 * Phase 2 polish: storage settings UI (low-space threshold, folder template), metadata DB backup, tray mode.
-* Phase 3: .NET MAUI Android app (pairing with certificate pinning, MediaStore discovery, persistent queue, WorkManager).
+* Phase 3: test the Android app on real phones (pairing, background backup, server offline and drive unplugged), then add the share target and notifications.

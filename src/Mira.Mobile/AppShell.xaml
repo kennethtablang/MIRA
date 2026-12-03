@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Shell xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+       xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+       xmlns:pages="clr-namespace:Mira.Mobile.Pages"
+       x:Class="Mira.Mobile.AppShell"
+       Shell.NavBarIsVisible="False"
+       Shell.FlyoutBehavior="Disabled">
+  <TabBar>
+    <Tab Title="HOME" Icon="tab_home.png">
+      <ShellContent ContentTemplate="{DataTemplate pages:HomePage}" Route="home" />
+    </Tab>
+    <Tab Title="QUEUE" Icon="tab_queue.png">
+      <ShellContent ContentTemplate="{DataTemplate pages:QueuePage}" Route="queue" />
+    </Tab>
+    <Tab Title="LIBRARY" Icon="tab_library.png">
+      <ShellContent ContentTemplate="{DataTemplate pages:LibraryPage}" Route="library" />
+    </Tab>
+    <Tab Title="SETTINGS" Icon="tab_settings.png">
+      <ShellContent ContentTemplate="{DataTemplate pages:SettingsPage}" Route="settings" />
+    </Tab>
+  </TabBar>
+</Shell>

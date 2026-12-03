@@ -30,6 +30,16 @@ public sealed record UploadSessionDto(
     bool Duplicate,
     string? ErrorCode);
 
+/// <summary>Acknowledges one stored chunk (PUT /uploads/{id}/chunks/{index}).</summary>
+public sealed record ChunkReceivedDto(
+    Guid UploadId,
+    int ChunkIndex,
+    string Sha256,
+    long ReceivedBytes,
+    int ReceivedChunks,
+    int TotalChunks,
+    DateTime ExpiresAt);
+
 /// <summary>Returned only after the file is written, verified and recorded (FR-UPL-010, BR-005).</summary>
 public sealed record UploadCompletedDto(
     Guid UploadId,
