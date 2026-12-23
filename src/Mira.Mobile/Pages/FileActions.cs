@@ -99,7 +99,7 @@ public sealed class FileActions(RemoteLibrary library, IFileSaver saver)
     {
         var what = items.Count == 1 ? items[0].Name : $"{items.Count} files";
         return await page.DisplayAlertAsync("Move to trash?",
-                   $"{what} will be deleted from the backup after 30 days. Until then you can restore it from Trash. " +
+                   $"{what} will be deleted from the backup after 30 days. Large batches wait for an OK on the PC. Until then you can restore it from Trash. " +
                    "Copies in this phone's own gallery are not touched.", "Move to trash", "Keep")
                && await ChangeAsync(page, items, "Trash");
     }

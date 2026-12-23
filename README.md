@@ -73,7 +73,8 @@ Devices only ever see their own backups.
   `/albums` with `/albums/{id}/items`. `GET /files` takes `favorite`, `albumId` and `trash`. A phone only reaches its own
   files and albums; the PC sees all of them.
 * **Trash** only sets a date: the file stays where it is for 30 days and is then deleted by the maintenance service.
-  Deleting sooner is only possible on the PC, so a lost phone can't destroy backups. A file that another phone also backed
+  Deleting sooner is only possible on the PC. When a phone has 20 or more trashed files, or is revoked, nothing of it is
+  deleted until the owner empties the trash on the PC, so a lost phone can't wipe its backups by trashing and waiting. A file that another phone also backed
   up is kept until nobody uses it. Backing a file up again takes it out of the trash.
 
 ## File health
@@ -109,7 +110,7 @@ falls back to another drive (BR-004).
 ## Develop
 
 ```powershell
-dotnet test                                   # 88 tests, including end-to-end upload and crash recovery
+dotnet test                                   # 89 tests, including end-to-end upload and crash recovery
 dotnet run --project src/Mira.Desktop         # Debug: Data\ next to the exe, Swagger on both hosts at /swagger
 ```
 

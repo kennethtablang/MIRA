@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 using Mira.Application.Common;
 using Mira.Application.Library;
 using Mira.Application.Uploads;
@@ -86,6 +87,49 @@ public sealed class CollectionTests : IAsyncLifetime
 
         Assert.Equal(content, await second.GetByteArrayAsync($"/api/v1/files/{b.FileId}/download"));
         Assert.Equal(HttpStatusCode.NotFound, (await first.GetAsync($"/api/v1/files/{a.FileId}/download")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Old_trash_is_deleted_but_large_batches_and_revoked_phones_wait_for_the_owner()
+    {
+        var (phone, device) = await _host.PairDeviceAsync();
+        var ids = new List<Guid>();
+        for (var i = 0; i < CollectionService.NeedsApproval; i++)
+        {
+            ids.Add((await UploadAsync(phone, $"{i}.jpg", RandomBytes(50))).BackupId);
+        }
+
+        await using var db = new MiraDbContext(new DbContextOptionsBuilder<MiraDbContext>()
+            .UseSqlite($"Data Source={Directory.GetFiles(_host.Root, "mira.db", SearchOption.AllDirectories).Single()}").Options);
+        async Task<int> PurgeAfterDaysAsync(int days)
+        {
+            await db.DeviceBackups.Where(b => b.DeletedAt != null)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.DeletedAt, DateTime.UtcNow.AddDays(-days)));
+            await using var scope = _host.Host.AdminServices.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<CollectionService>().PurgeExpiredAsync(default);
+        }
+
+        async Task<bool> OwnerIsAskedAsync() =>
+            (await ReadAsync<List<AttentionItem>>(await _host.Admin.GetAsync("/api/v1/attention"))).Any(a => a.Key.StartsWith("trash"));
+
+        await ActAsync(phone, FileAction.Trash, [.. ids]);
+        Assert.True(await OwnerIsAskedAsync());
+        Assert.Equal(0, await PurgeAfterDaysAsync(400));
+        Assert.Equal(ids.Count, LibraryFiles().Length);
+
+        // A few files are deleted by themselves, but not early.
+        await ActAsync(phone, FileAction.Restore, [.. ids.Skip(2)]);
+        Assert.False(await OwnerIsAskedAsync());
+        Assert.Equal(0, await PurgeAfterDaysAsync(29));
+        Assert.Equal(2, await PurgeAfterDaysAsync(31));
+        Assert.Equal(ids.Count - 2, LibraryFiles().Length);
+
+        // Revoking a lost phone keeps what it trashed.
+        await ActAsync(phone, FileAction.Trash, ids[2]);
+        await EnsureSuccess(await _host.Admin.DeleteAsync($"/api/v1/devices/{device.DeviceId}"));
+        Assert.True(await OwnerIsAskedAsync());
+        Assert.Equal(0, await PurgeAfterDaysAsync(400));
+        Assert.Equal(1, await EmptyTrashAsync(null));
     }
 
     [Fact]
@@ -242,6 +286,12 @@ public sealed class CollectionTests : IAsyncLifetime
         Assert.Equal(content, File.ReadAllBytes(opened));
 
         await ReadProblemAsync(await _host.Admin.PostAsync($"/api/v1/files/{program.FileId}/open", null), HttpStatusCode.BadRequest);
+        Assert.True((await ReadAsync<RevealedDto>(await _host.Admin.PostAsync($"/api/v1/files/{program.FileId}/reveal", null))).Marked);
+        var original = LibraryFiles().Single(f => f.EndsWith("tool.exe"));
+        Assert.Equal("reveal:" + original, shell.Opened[^1]);
+        Assert.Contains("ZoneId=3", File.ReadAllText(original + ":Zone.Identifier"));
+        Assert.Equal(0, (await CheckHealthAsync()).Damaged); // the mark doesn't change the backup
+        shell.Opened.RemoveAt(shell.Opened.Count - 1);
         Assert.Single(shell.Opened);
         // Documents open as marked copies; formats that can hold macros aren't opened at all.
         var macros = await UploadAsync(phone, "old.doc", RandomBytes(400));

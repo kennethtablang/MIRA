@@ -5,6 +5,7 @@ using Mira.Application.Common;
 using Mira.Application.Storage;
 using Mira.Application.Uploads;
 using Mira.Domain.Entities;
+using Mira.Domain.Enums;
 
 namespace Mira.Application.Library;
 
@@ -38,6 +39,13 @@ public sealed record AlbumItemsRequest(IReadOnlyList<Guid>? BackupIds, bool Remo
 public sealed class CollectionService(IMiraDbContext db, StorageService storage, UploadLocks locks, TimeProvider clock, ILogger<CollectionService> logger)
 {
     public static readonly TimeSpan Retention = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// From this many trashed files of one phone on, nothing of that phone is deleted without the owner's OK on the PC.
+    /// Otherwise a lost or stolen phone could wipe its backups by trashing everything and waiting.
+    /// </summary>
+    public const int NeedsApproval = 20;
+
     private const int MaxIds = 500;
     private const int MaxAlbums = 500;
 
@@ -136,8 +144,19 @@ public sealed class CollectionService(IMiraDbContext db, StorageService storage,
 
     // ---------- Permanent deletion ----------
 
-    /// <summary>Deletes what has been in the trash for the whole retention time.</summary>
-    public Task<int> PurgeExpiredAsync(CancellationToken ct) => PurgeAsync(Now - Retention, null, ct);
+    /// <summary>
+    /// Deletes what has been in the trash for the whole retention time, except large batches (<see cref="NeedsApproval"/>)
+    /// and files of revoked phones. Those wait until the owner empties the trash on the PC.
+    /// </summary>
+    public async Task<int> PurgeExpiredAsync(CancellationToken ct)
+    {
+        var before = Now - Retention;
+        var ids = await db.DeviceBackups
+            .Where(b => b.DeletedAt != null && b.DeletedAt <= before && b.Device.Status == DeviceStatus.Active &&
+                        db.DeviceBackups.Count(o => o.DeviceId == b.DeviceId && o.DeletedAt != null) < NeedsApproval)
+            .Select(b => b.Id).ToListAsync(ct);
+        return ids.Count == 0 ? 0 : await PurgeAsync(before, ids, ct);
+    }
 
     /// <summary>Deletes trashed files now: the given ones, or everything in the trash. Only offered on the PC.</summary>
     public Task<int> EmptyTrashAsync(IReadOnlyList<Guid>? backupIds, CancellationToken ct) =>

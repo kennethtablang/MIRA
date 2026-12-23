@@ -81,6 +81,13 @@ public sealed class InsightsService(IMiraDbContext db, StorageState storage, Tim
                 "The file health check found this. See which files under Storage.", "storage"));
         }
 
+        var trash = await db.DeviceBackups.Where(b => b.DeletedAt != null).GroupBy(b => new { b.DeviceId, b.Device.Name, b.Device.Status })
+            .Select(g => new { g.Key.DeviceId, g.Key.Name, g.Key.Status, Count = g.Count() }).ToListAsync(ct);
+        items.AddRange(trash.Where(t => t.Count >= CollectionService.NeedsApproval || t.Status != DeviceStatus.Active).Select(t => new AttentionItem(
+            $"trash:{t.DeviceId}", AttentionLevel.Warning, $"{t.Count} file(s) from {t.Name} are in the trash",
+            "MIRA won't delete these without your OK. If you didn't expect this, restore them in the Library and revoke the phone under Devices. " +
+            "Otherwise empty the trash.", "library")));
+
         if (now - serverStartedAt >= ReconnectTime)
         {
             items.AddRange(devices.Where(d => now - d.Seen >= SilentAfter).Select(d => new AttentionItem($"silent:{d.Id}", AttentionLevel.Warning,

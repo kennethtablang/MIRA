@@ -46,6 +46,9 @@ public sealed class MiraHost : IAsyncDisposable
     public Updates.UpdateService Updates => Runtime.Updates;
     public StorageState Storage => Runtime.Storage;
     public MiraPaths Paths => Runtime.Paths;
+
+    /// <summary>For tests that run a background job directly.</summary>
+    internal IServiceProvider AdminServices => _admin!.Services;
     public string CertificateFingerprint => Runtime.CertificateFingerprint;
 
     private MiraRuntime Runtime => _runtime ?? throw new InvalidOperationException("MIRA has not been started.");

@@ -46,6 +46,7 @@ function groupByDay(items: BackupItem[], byDay: boolean): { title?: string; item
 
 function daysLeft(deletedAt: string): string {
   const days = Math.max(0, Math.ceil(TRASH_DAYS - (Date.now() - new Date(deletedAt).getTime()) / 86400000))
+  if (days === 0) return 'Ready to delete'
   return days === 1 ? '1 day left' : `${days} days left`
 }
 
@@ -156,7 +157,7 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
       return done?.(changed)
     })
   const moveToTrash = (ids: string[]) =>
-    act('Trash', ids, (n) => `${count(n)} moved to the trash. MIRA deletes them for good after ${TRASH_DAYS} days. Copies on the phone are not touched.`)
+    act('Trash', ids, (n) => `${count(n)} moved to the trash. MIRA deletes them for good after ${TRASH_DAYS} days, but asks you first when a phone has 20 or more in the trash. Copies on the phone are not touched.`)
   const restore = (ids: string[]) => act('Restore', ids, (n) => `${count(n)} restored.`)
   const exportFiles = (ids: string[]) =>
     run('export', async () => {
@@ -170,7 +171,14 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
       const { changed } = await api.post<{ changed: number }>('/files/trash/empty', { backupIds: ids })
       return `${count(changed)} deleted for good.`
     })
-  const openFile = (item: BackupItem, how: 'open' | 'reveal') => run(how, () => api.post<undefined>(`/files/${item.fileId}/${how}`), false)
+  const openFile = (item: BackupItem) => run('open', () => api.post<undefined>(`/files/${item.fileId}/open`), false)
+  const showInFolder = (item: BackupItem) =>
+    run('reveal', async () => {
+      const { marked } = await api.post<{ marked: boolean }>(`/files/${item.fileId}/reveal`)
+      if (!marked && item.category !== 'Photo' && item.category !== 'Video')
+        throw new Error('This drive can’t mark files as untrusted, so Windows won’t warn you before opening this one. Only open it if you trust where it came from.')
+      return undefined
+    }, false)
 
   const addToAlbum = (target: { id: string; name: string }, ids: string[]) =>
     run('album', async () => {
@@ -348,8 +356,8 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
             <button className="btn" disabled={!!busy} onClick={() => restore([items[openIndex].backupId])}>Restore</button>
           ) : (
             <>
-              <button className="btn btn-primary" disabled={!!busy} onClick={() => openFile(items[openIndex], 'open')}>{items[openIndex].category === 'Video' ? 'Play' : 'Open'}</button>
-              <button className="btn" disabled={!!busy} onClick={() => openFile(items[openIndex], 'reveal')}>Show in folder</button>
+              <button className="btn btn-primary" disabled={!!busy} onClick={() => openFile(items[openIndex])}>{items[openIndex].category === 'Video' ? 'Play' : 'Open'}</button>
+              <button className="btn" disabled={!!busy} onClick={() => showInFolder(items[openIndex])}>Show in folder</button>
               <button className="btn" disabled={!!busy} onClick={() => exportFiles([items[openIndex].backupId])}>Copy to folder</button>
               <button className="btn" disabled={!!busy} onClick={() => act(items[openIndex].isFavorite ? 'Unfavorite' : 'Favorite', [items[openIndex].backupId])}>
                 {items[openIndex].isFavorite ? '♥ Favorite' : '♡ Favorite'}

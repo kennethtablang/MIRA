@@ -11,6 +11,9 @@ namespace Mira.Server.Endpoints;
 
 public sealed record BackupIdsRequest(IReadOnlyList<Guid>? BackupIds);
 
+/// <param name="Marked">False: the drive can't store the untrusted mark, so Windows won't warn before opening the file.</param>
+public sealed record RevealedDto(bool Marked);
+
 /// <summary>The owner's file management on the PC. Admin host only.</summary>
 internal static class DesktopEndpoints
 {
@@ -70,8 +73,13 @@ internal static class DesktopEndpoints
 
         files.MapPost("/{fileId:guid}/reveal", async (Guid fileId, LibraryService library, MiraRuntime runtime, CancellationToken ct) =>
         {
-            Shell(runtime).Reveal((await library.OpenDownloadAsync(fileId, null, ct)).FullPath);
-            return Results.NoContent();
+            var shell = Shell(runtime);
+            var path = (await library.OpenDownloadAsync(fileId, null, ct)).FullPath;
+            // The owner may open the original from there, so Windows and Office must know it isn't trusted.
+            // The mark sits beside the content: the file and its SHA-256 stay the same.
+            var marked = UntrustedMark.TryAdd(path);
+            shell.Reveal(path);
+            return Results.Ok(new RevealedDto(marked));
         });
 
         admin.MapGet("/usage", async (InsightsService insights, CancellationToken ct) => TypedResults.Ok(await insights.GetUsageAsync(ct))).WithTags("Files");
