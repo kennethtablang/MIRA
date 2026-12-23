@@ -40,6 +40,15 @@ public enum FileCategory
     Document = 4,
 }
 
+/// <summary>Result of the last time a stored file was compared with its recorded SHA-256.</summary>
+public enum FileHealth
+{
+    Unknown = 0,
+    Healthy = 1,
+    Missing = 2,
+    Damaged = 3,
+}
+
 public enum UploadOutcome
 {
     Completed = 0,

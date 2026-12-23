@@ -39,6 +39,9 @@ public sealed class MiraHostOptions
     /// <summary>Write logs to files under the data directory.</summary>
     public bool EnableFileLogging { get; init; } = true;
 
+    /// <summary>Windows integration for the dashboard: folder picker, opening files, startup settings.</summary>
+    public IDesktopShell? Shell { get; init; }
+
     /// <summary>In-app updates (portable installations). Null turns them off.</summary>
     public Updates.UpdateOptions? Updates { get; init; }
 

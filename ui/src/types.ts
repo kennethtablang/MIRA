@@ -144,6 +144,63 @@ export interface BackupItem {
   deviceName: string
   originalCreatedAt: string | null
   uploadedAt: string
+  isFavorite: boolean
+  deletedAt: string | null
+}
+
+export interface Album {
+  id: string
+  name: string
+  count: number
+  deviceId: string
+  deviceName: string
+  createdAt: string
+}
+
+export interface ExportResult {
+  folder: string
+  copied: number
+  failed: string[]
+}
+
+export interface Integrity {
+  run: { running: boolean; checked: number; total: number; startedAt: string | null; finishedAt: string | null; message: string | null }
+  healthy: number
+  notChecked: number
+  missing: number
+  damaged: number
+  oldestCheck: string | null
+  problems: {
+    fileId: string
+    backupId: string | null
+    name: string
+    relativePath: string
+    deviceName: string | null
+    sizeBytes: number
+    health: 'Missing' | 'Damaged'
+    checkedAt: string | null
+  }[]
+}
+
+export interface AttentionItem {
+  key: string
+  level: 'Warning' | 'Problem'
+  title: string
+  text: string
+  page: string
+}
+
+export interface Usage {
+  categories: { category: BackupItem['category']; files: number; bytes: number }[]
+  devices: { deviceId: string; name: string; files: number; bytes: number }[]
+  largest: { fileId: string; backupId: string; name: string; deviceName: string; category: BackupItem['category']; sizeBytes: number }[]
+  trashBytes: number
+}
+
+export interface DesktopSettings {
+  notifications: boolean
+  keepRunning: boolean
+  startWithWindows: boolean
 }
 
 export interface HistoryItem {
@@ -165,4 +222,5 @@ export interface Stats {
   totalBytes: number
   backupCount: number
   deviceCount: number
+  trashCount: number
 }

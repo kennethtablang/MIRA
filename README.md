@@ -67,6 +67,31 @@ Devices only ever see their own backups.
   HEIC and HEVC need Microsoft's extensions from the Store. Otherwise the answer is 404 `THUMBNAIL_UNAVAILABLE`.
 * `GET /api/v1/files/{id}/download`: the original, with byte-range support. The phone streams video this way.
 
+## Favorites, albums and trash
+
+* `POST /files/actions {backupIds, action}` with `Trash`, `Restore`, `Favorite` or `Unfavorite` (at most 500 files), and
+  `/albums` with `/albums/{id}/items`. `GET /files` takes `favorite`, `albumId` and `trash`. A phone only reaches its own
+  files and albums; the PC sees all of them.
+* **Trash** only sets a date: the file stays where it is for 30 days and is then deleted by the maintenance service.
+  Deleting sooner is only possible on the PC, so a lost phone can't destroy backups. A file that another phone also backed
+  up is kept until nobody uses it. Backing a file up again takes it out of the trash.
+
+## File health
+
+`IntegrityService` re-reads each stored file about once a month (a part every hour, at half speed) and compares it with its
+SHA-256. Results are under Storage › File health, where a full check can also be started. It only reports and never changes
+a file. An unplugged drive or an unreadable file is not counted as damage. A damaged copy is not reused as a duplicate, so
+uploading the file again stores a good one.
+
+Before a new version changes the database format, a copy is saved as `Data\mira-before-<migration>.db`.
+
+## Alerts, space and memories
+
+`InsightsService` answers three questions. `GET /attention` (PC only) lists what the owner should act on: the drive is missing
+or almost full, files are damaged or missing, or a phone hasn't checked in for 7 days. `AttentionMonitorService` announces each new
+problem once as a Windows notification (Settings › Background turns this off). `GET /usage` (PC only) shows space by type and
+phone, and the largest files. `GET /files/memories?offsetMinutes=` returns photos taken on this local day in earlier years.
+
 ## Storage layout on the selected drive
 
 ```
@@ -84,7 +109,7 @@ falls back to another drive (BR-004).
 ## Develop
 
 ```powershell
-dotnet test                                   # 76 tests, including end-to-end upload and crash recovery
+dotnet test                                   # 88 tests, including end-to-end upload and crash recovery
 dotnet run --project src/Mira.Desktop         # Debug: Data\ next to the exe, Swagger on both hosts at /swagger
 ```
 
@@ -107,6 +132,10 @@ The building blocks are in `ui/src/hud/`:
 minimize, maximize and close buttons post `{type:'window', action}` messages to the host. The host only accepts
 those messages from the UI's own origin. A 4px frame around the WebView is the resize grip.
 
+**Hierarchy:** Overview and the phone's Home start with one plain sentence on whether backups work, then photos, then details.
+Cyan is for actions and headings; green, amber and red only mean state. Photos are shown without frames or names. No
+decorative codes or numbers, and headings use sentence case.
+
 Rules: text meets WCAG AA, and animation uses only transform and opacity. `prefers-reduced-motion` turns off every
 decorative animation, including the boot sequence, count-ups and typing. Fonts (Orbitron, Rajdhani, Share Tech Mono)
 are bundled through `@fontsource`, with no CDN calls. QR codes stay black on white so phones can scan them.
@@ -126,6 +155,12 @@ It needs no admin rights. Copy the folder anywhere writable and run `MIRA.exe`.
 * `Data\` (database, logs, certificate) is created next to the exe. Copy `mira.example.json` to `mira.json` to move it
   or to change the port. MIRA refuses to start, rather than create a new database elsewhere, if the configured folder
   is missing or read-only.
+* **Background:** closing the window keeps MIRA running next to the clock (Settings › Background turns this off). Exit is in
+  that icon's menu. "Start MIRA when I sign in" adds a per-user `Run` registry entry for this folder; switch it off before
+  deleting or moving the folder.
+* **Library:** the PC opens photos and documents as read-only temporary copies, so editing can't change a backup, and never
+  opens file types that could contain a program or macros. Copies carry Windows' "from the internet" mark, so Office uses
+  Protected View.
 * **Updating:** use Update now in the window (see [In-app updates](#in-app-updates)). By hand: close MIRA, replace the
   application files, and keep `Data\` and `mira.json`. Neither is shipped in the build, so a copy-over update won't
   overwrite them.
@@ -156,6 +191,8 @@ It needs no admin rights. Copy the folder anywhere writable and run `MIRA.exe`.
   copies them into the queue while the sender's read grant is still valid, then queues a manual run, which uploads
   even with automatic backup off. Only `content://` URIs from other apps are accepted; `file://` and MIRA's own
   provider are refused, so a malicious app can't make MIRA upload its private files.
+* **Favorites, albums, trash:** chips above the library. SELECT marks several files to save, share, favorite, add to an
+  album or delete. Deleting never touches the phone's own copy. The PC needs MIRA 0.3 or later for these.
 * **Library:** a gallery of photos and videos grouped by day, plus lists of documents and of all files. Tapping a photo opens a
   full-screen viewer (swipe, pinch, double-tap) that loads a screen-sized preview. The original is only downloaded to
   save, share or open it, or when the PC can't make a preview. Videos stream through MIRA's own client

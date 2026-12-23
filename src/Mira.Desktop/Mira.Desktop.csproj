@@ -4,6 +4,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- Only for the notification area icon; its namespaces are not imported, because many names clash with WPF. -->
+    <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>MIRA</AssemblyName>
     <RootNamespace>Mira.Desktop</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -11,6 +13,11 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <UiDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'ui'))</UiDir>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Mira.Server\Mira.Server.csproj" />

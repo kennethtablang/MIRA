@@ -134,7 +134,7 @@ export function NavBar<T extends string>({
               <svg viewBox="0 0 10 10" aria-hidden><rect x="0.5" y="0.5" width="9" height="9" /></svg>
             )}
           </button>
-          <button className="win-btn win-close" onClick={() => sendWindow('close')} aria-label="Close MIRA" title="Close (stops the server)">
+          <button className="win-btn win-close" onClick={() => sendWindow('close')} aria-label="Close window" title="Close">
             <svg viewBox="0 0 10 10" aria-hidden><line x1="0.5" y1="0.5" x2="9.5" y2="9.5" /><line x1="9.5" y1="0.5" x2="0.5" y2="9.5" /></svg>
           </button>
         </div>

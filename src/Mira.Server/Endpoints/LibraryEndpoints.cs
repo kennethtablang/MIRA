@@ -33,6 +33,28 @@ internal static class LibraryEndpoints
         files.MapGet("/{fileId:guid}/thumbnail", async (Guid fileId, ThumbnailSize? size, ClaimsPrincipal user, LibraryService library, CancellationToken ct) =>
             TypedResults.Bytes(await library.GetThumbnailAsync(fileId, size ?? ThumbnailSize.Grid, user.DeviceRestriction(), ct), "image/jpeg"));
 
+        files.MapGet("/memories", async (int? offsetMinutes, ClaimsPrincipal user, InsightsService insights, CancellationToken ct) =>
+            TypedResults.Ok(await insights.GetMemoriesAsync(offsetMinutes ?? 0, user.DeviceRestriction(), ct)));
+
+        files.MapPost("/actions", async (FileActionRequest request, ClaimsPrincipal user, CollectionService collections, CancellationToken ct) =>
+            TypedResults.Ok(await collections.ApplyAsync(request, user.DeviceRestriction(), ct)));
+
+        var albums = group.MapGroup("/albums").WithTags("Albums");
+        albums.MapGet(string.Empty, async (ClaimsPrincipal user, CollectionService collections, CancellationToken ct) =>
+            TypedResults.Ok(await collections.ListAlbumsAsync(user.DeviceRestriction(), ct)));
+        albums.MapPut("/{albumId:guid}", async (Guid albumId, AlbumNameRequest request, ClaimsPrincipal user, CollectionService collections, CancellationToken ct) =>
+        {
+            await collections.RenameAlbumAsync(albumId, request, user.DeviceRestriction(), ct);
+            return TypedResults.NoContent();
+        });
+        albums.MapDelete("/{albumId:guid}", async (Guid albumId, ClaimsPrincipal user, CollectionService collections, CancellationToken ct) =>
+        {
+            await collections.DeleteAlbumAsync(albumId, user.DeviceRestriction(), ct);
+            return TypedResults.NoContent();
+        });
+        albums.MapPost("/{albumId:guid}/items", async (Guid albumId, AlbumItemsRequest request, ClaimsPrincipal user, CollectionService collections, CancellationToken ct) =>
+            TypedResults.Ok(await collections.ChangeAlbumItemsAsync(albumId, request, user.DeviceRestriction(), ct)));
+
         group.MapGet("/backup/history", async (Guid? deviceId, int? page, int? pageSize, ClaimsPrincipal user, LibraryService library, CancellationToken ct) =>
                 TypedResults.Ok(await library.ListHistoryAsync(user.DeviceRestriction() ?? deviceId, page ?? 1, pageSize ?? 50, ct)))
             .WithTags("History");

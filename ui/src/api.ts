@@ -56,7 +56,15 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T
 }
 
+async function blob(path: string): Promise<Blob> {
+  if (!bootstrap) throw new ApiError(0, 'NO_SHELL', 'Open this dashboard from the MIRA desktop app.')
+  const response = await fetch(`${bootstrap.apiBase}/api/v1${path}`, { headers: { 'X-Mira-Admin-Token': bootstrap.token } })
+  if (!response.ok) throw new ApiError(response.status, 'ERROR', `Request failed (${response.status}).`)
+  return response.blob()
+}
+
 export const api = {
+  blob,
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),

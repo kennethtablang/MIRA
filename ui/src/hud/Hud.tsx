@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { useCountUp, useTypedText } from './motion'
+import { useCountUp } from './motion'
 
 export type Tone = 'default' | 'success' | 'warn' | 'danger'
 
@@ -55,16 +55,11 @@ export function Alert({ tone, title, children, action }: { tone: 'warn' | 'dange
   )
 }
 
-export function PageHeader({ index, title, subtitle }: { index: string; title: string; subtitle?: string }) {
-  const typed = useTypedText(title, 28)
+export function PageHeader({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <header className="page-head">
       <div className="page-head-row">
-        <span className="page-index">{index}</span>
-        <h1 aria-label={title}>
-          <span aria-hidden>{typed}</span>
-          <span className="caret" aria-hidden />
-        </h1>
+        <h1>{title}</h1>
         <span className="page-rule" aria-hidden />
       </div>
       {subtitle && <p className="page-sub">{subtitle}</p>}

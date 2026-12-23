@@ -179,31 +179,85 @@ public sealed class MiraClient : IDisposable
     public Task<UploadCompletedDto> CompleteUploadAsync(Guid id, CancellationToken ct) =>
         SendAsync<UploadCompletedDto>(HttpMethod.Post, $"uploads/{id}/complete", null, ct);
 
-    public Task<PagedResult<BackupItemDto>> ListFilesAsync(string? search, string? category, bool media, bool byDateTaken, int page, int pageSize, CancellationToken ct)
+    public Task<PagedResult<BackupItemDto>> ListFilesAsync(LibraryQuery filter, int page, int pageSize, CancellationToken ct)
     {
         var query = $"files?page={page}&pageSize={pageSize}";
-        if (!string.IsNullOrWhiteSpace(search))
+        if (!string.IsNullOrWhiteSpace(filter.Search))
         {
-            query += "&search=" + Uri.EscapeDataString(search.Trim());
+            query += "&search=" + Uri.EscapeDataString(filter.Search.Trim());
         }
 
-        if (!string.IsNullOrEmpty(category))
+        if (!string.IsNullOrEmpty(filter.Category))
         {
-            query += "&category=" + category;
+            query += "&category=" + filter.Category;
         }
 
-        if (media)
+        if (filter.Media)
         {
             query += "&media=true";
         }
 
-        if (byDateTaken)
+        if (filter.ByDateTaken)
         {
             query += "&sort=Taken";
         }
 
+        if (filter.Favorites)
+        {
+            query += "&favorite=true";
+        }
+
+        if (filter.Trash)
+        {
+            query += "&trash=true";
+        }
+
+        if (filter.AlbumId is { } albumId)
+        {
+            query += $"&albumId={albumId}";
+        }
+
         return SendAsync<PagedResult<BackupItemDto>>(HttpMethod.Get, query, null, ct);
     }
+
+    /// <summary>Photos taken on this day in earlier years.</summary>
+    public Task<List<BackupItemDto>> GetMemoriesAsync(CancellationToken ct) =>
+        SendCollectionAsync<List<BackupItemDto>>(HttpMethod.Get, $"files/memories?offsetMinutes={(int)DateTimeOffset.Now.Offset.TotalMinutes}", null, ct);
+
+    /// <summary>Trash, Restore, Favorite or Unfavorite. Deleting for good is only possible on the PC.</summary>
+    public Task ChangeFilesAsync(IReadOnlyList<Guid> backupIds, string action, CancellationToken ct) =>
+        SendCollectionAsync<ChangedDto>(HttpMethod.Post, "files/actions", new FileActionRequest(backupIds, action), ct);
+
+    public Task<List<AlbumDto>> ListAlbumsAsync(CancellationToken ct) => SendCollectionAsync<List<AlbumDto>>(HttpMethod.Get, "albums", null, ct);
+
+    public Task<AlbumDto> CreateAlbumAsync(string name, CancellationToken ct) =>
+        SendCollectionAsync<AlbumDto>(HttpMethod.Post, "albums", new AlbumNameRequest(name), ct);
+
+    public Task<ChangedDto> ChangeAlbumItemsAsync(Guid albumId, IReadOnlyList<Guid> backupIds, bool remove, CancellationToken ct) =>
+        SendCollectionAsync<ChangedDto>(HttpMethod.Post, $"albums/{albumId}/items", new AlbumItemsRequest(backupIds, remove), ct);
+
+    public async Task RenameAlbumAsync(Guid albumId, string name, CancellationToken ct) =>
+        (await SendCoreAsync(HttpMethod.Put, $"albums/{albumId}", JsonContent.Create(new AlbumNameRequest(name), options: Json.Options),
+            HttpCompletionOption.ResponseContentRead, ct)).Dispose();
+
+    /// <summary>Deletes the album, not the files in it.</summary>
+    public async Task DeleteAlbumAsync(Guid albumId, CancellationToken ct) =>
+        (await SendCoreAsync(HttpMethod.Delete, $"albums/{albumId}", null, HttpCompletionOption.ResponseContentRead, ct)).Dispose();
+
+    /// <summary>These calls don't exist on a PC with an older MIRA, which then answers "not found".</summary>
+    private async Task<T> SendCollectionAsync<T>(HttpMethod method, string path, object? body, CancellationToken ct)
+    {
+        try
+        {
+            return await SendAsync<T>(method, path, body is null ? null : JsonContent.Create(body, body.GetType(), options: Json.Options), ct);
+        }
+        catch (MiraApiException ex) when (ex.Status is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed && ex.Code != "ALBUM_NOT_FOUND")
+        {
+            throw new MiraApiException(ex.Status, "SERVER_TOO_OLD", ServerTooOld, ex.Body);
+        }
+    }
+
+    public const string ServerTooOld = "Update MIRA on the PC to use favorites, albums and the trash.";
 
     /// <summary>Streams a backed-up file into <paramref name="destination"/> (FR-LIB restore).</summary>
     public async Task DownloadAsync(Guid fileId, Stream destination, IProgress<long>? progress, CancellationToken ct)

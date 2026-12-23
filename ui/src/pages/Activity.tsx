@@ -13,7 +13,7 @@ export function ActivityPage() {
 
   return (
     <>
-      <PageHeader index="04" title="Backup activity" subtitle="Every finished, failed or abandoned upload, newest first." />
+      <PageHeader title="Backup activity" subtitle="Every finished, failed or abandoned upload, newest first." />
       {history.error && <Alert tone="danger" title="Telemetry unavailable">{history.error}</Alert>}
       <Panel
         title="Telemetry stream"

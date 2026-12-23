@@ -17,6 +17,48 @@ namespace Mira.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
 
+            modelBuilder.Entity("Mira.Domain.Entities.Album", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceId");
+
+                    b.ToTable("Albums");
+                });
+
+            modelBuilder.Entity("Mira.Domain.Entities.AlbumItem", b =>
+                {
+                    b.Property<Guid>("AlbumId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("BackupId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("AlbumId", "BackupId");
+
+                    b.HasIndex("BackupId");
+
+                    b.ToTable("AlbumItems");
+                });
+
             modelBuilder.Entity("Mira.Domain.Entities.Device", b =>
                 {
                     b.Property<Guid>("Id")
@@ -67,8 +109,14 @@ namespace Mira.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("DeviceId")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsFavorite")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("MimeType")
                         .IsRequired()
@@ -96,6 +144,8 @@ namespace Mira.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DeletedAt");
 
                     b.HasIndex("OriginalName");
 
@@ -276,6 +326,13 @@ namespace Mira.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Health")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Unknown");
+
                     b.Property<string>("MimeType")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -307,9 +364,14 @@ namespace Mira.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("VerifiedAt")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("StorageDestinationId");
+
+                    b.HasIndex("VerifiedAt");
 
                     b.HasIndex("Sha256", "SizeBytes");
 
@@ -486,6 +548,34 @@ namespace Mira.Infrastructure.Persistence.Migrations
                     b.ToTable("UploadSessions");
                 });
 
+            modelBuilder.Entity("Mira.Domain.Entities.Album", b =>
+                {
+                    b.HasOne("Mira.Domain.Entities.Device", "Device")
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Device");
+                });
+
+            modelBuilder.Entity("Mira.Domain.Entities.AlbumItem", b =>
+                {
+                    b.HasOne("Mira.Domain.Entities.Album", null)
+                        .WithMany("Items")
+                        .HasForeignKey("AlbumId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mira.Domain.Entities.DeviceBackup", "Backup")
+                        .WithMany()
+                        .HasForeignKey("BackupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Backup");
+                });
+
             modelBuilder.Entity("Mira.Domain.Entities.DeviceBackup", b =>
                 {
                     b.HasOne("Mira.Domain.Entities.Device", "Device")
@@ -545,6 +635,11 @@ namespace Mira.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UploadSessionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Mira.Domain.Entities.Album", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Mira.Domain.Entities.Device", b =>

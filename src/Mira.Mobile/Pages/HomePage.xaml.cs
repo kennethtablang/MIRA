@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Mira.Mobile.Core;
 using Mira.Mobile.Hud;
 
@@ -27,10 +28,21 @@ public partial class HomePage : HudPage
     private string _updateText = "";
     private readonly AppUpdater _updater;
     private readonly UpdateActions _updateActions;
+    private readonly RemoteLibrary _library;
+    private readonly FileActions _actions;
+    private readonly IVideoPlayer _player;
+    private (Guid? Pc, DateTime? Backup, DateTime Day)? _photosFor;
+    private DateTime _photosTriedAt;
+    private bool _loadingPhotos, _viewerOpen;
+    private string _headline = "", _headlineDetail = "";
+    private Color _headlineColor = Idle;
 
     public HomePage(AppSettings settings, UploadQueue queue, BackupEngine engine, IMediaSource media, IBackupScheduler scheduler,
-        IBackupNotifications notifications, AppUpdater updater, UpdateActions updateActions)
+        IBackupNotifications notifications, AppUpdater updater, UpdateActions updateActions, RemoteLibrary library, FileActions actions, IVideoPlayer player)
     {
+        _library = library;
+        _actions = actions;
+        _player = player;
         _updater = updater;
         _updateActions = updateActions;
         _notifications = notifications;
@@ -66,6 +78,14 @@ public partial class HomePage : HudPage
     public Color AttentionColor { get => _attentionColor; set => Set(ref _attentionColor, value); }
     public string PauseText { get => _pauseText; set => Set(ref _pauseText, value); }
     public bool NeedsMediaAccess { get => _needsMediaAccess; set => Set(ref _needsMediaAccess, value); }
+
+    public string Headline { get => _headline; set => Set(ref _headline, value); }
+    public string HeadlineDetail { get => _headlineDetail; set => Set(ref _headlineDetail, value); }
+    public Color HeadlineColor { get => _headlineColor; set => Set(ref _headlineColor, value); }
+    public ObservableCollection<LibraryRow> Memories { get; } = [];
+    public ObservableCollection<LibraryRow> Recent { get; } = [];
+    public bool HasMemories => Memories.Count > 0;
+    public bool HasRecent => Recent.Count > 0;
 
     public bool BackupEnabled
     {
@@ -172,7 +192,116 @@ public partial class HomePage : HudPage
         LastBackup = Format.Ago(_settings.LastSuccessfulBackup);
         _hasPaused = summary.Paused > 0;
         PauseText = _hasPaused ? "RESUME" : "PAUSE ALL";
+
+        // What is wrong or missing comes first; "all backed up" is only said when nothing is.
+        (Headline, HeadlineColor) = _engine.NeedsRepair ? ("Pair again", Bad)
+            : NeedsMediaAccess ? ("No access to photos", Warn)
+            : summary.Failed > 0 ? ($"{summary.Failed:N0} failed", Bad)
+            : state.IsRunning && summary.Pending > 0 ? ("Backing up", Idle)
+            : summary.Paused > 0 ? ("Paused", Warn)
+            : summary.Pending > 0 ? ($"{summary.Pending:N0} waiting", Warn)
+            : !_settings.BackupEnabled ? ("Automatic backup is off", Warn)
+            : _settings.LastSuccessfulBackup is null ? ("No backup yet", Idle)
+            : ("All backed up", Ok);
+        HeadlineDetail = (summary.Pending > 0 ? $"{summary.Pending:N0} file(s) to go, {Format.Bytes(summary.PendingBytes)}. " : "") +
+                         (_settings.LastSuccessfulBackup is null ? "Tap Back up now to start." : $"Last backup {LastBackup}.");
+
+        _ = LoadPhotosAsync();
     }
+
+    /// <summary>Photos are an extra on this page: when the PC can't be reached they just keep what they showed.</summary>
+    private async Task LoadPhotosAsync()
+    {
+        var wanted = (_settings.Connection?.DeviceId, _settings.LastSuccessfulBackup, DateTime.Today);
+        // While a backup runs this is called often, and every file changes the last backup time.
+        if (_loadingPhotos || _photosFor == wanted || DateTime.UtcNow - _photosTriedAt < TimeSpan.FromSeconds(30))
+        {
+            return;
+        }
+
+        _loadingPhotos = true;
+        _photosTriedAt = DateTime.UtcNow;
+        try
+        {
+            if (_photosFor?.Pc != wanted.DeviceId)
+            {
+                Show(Memories, []);
+                Show(Recent, []);
+            }
+
+            if (await _library.GetClientAsync() is not { } client)
+            {
+                return;
+            }
+
+            var recent = await client.ListFilesAsync(new LibraryQuery(Media: true, ByDateTaken: true), 1, 20, CancellationToken.None);
+            Show(Recent, recent.Items.Where(i => i.Category is "Photo" or "Video").Select(i => new LibraryRow(i, _library)));
+            try
+            {
+                Show(Memories, (await client.GetMemoriesAsync(CancellationToken.None)).Select(i => new LibraryRow(i, _library) { YearsAgo = Years(i) }));
+            }
+            catch (MiraApiException ex) when (ex.Code == "SERVER_TOO_OLD")
+            {
+            }
+
+            _photosFor = wanted;
+        }
+        catch (Exception ex) when (ex is ServerUnreachableException or MiraApiException or IOException or HttpRequestException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Home photos: {ex.Message}");
+        }
+        finally
+        {
+            _loadingPhotos = false;
+        }
+
+        static string Years(BackupItemDto item)
+        {
+            var years = DateTime.Today.Year - (item.OriginalCreatedAt ?? item.UploadedAt).ToLocalTime().Year;
+            return years == 1 ? "1 year ago" : $"{years} years ago";
+        }
+    }
+
+    private void Show(ObservableCollection<LibraryRow> list, IEnumerable<LibraryRow> rows)
+    {
+        list.Clear();
+        foreach (var row in rows)
+        {
+            list.Add(row);
+        }
+
+        OnPropertyChanged(nameof(HasMemories));
+        OnPropertyChanged(nameof(HasRecent));
+    }
+
+    private async void OnMemoriesTapped(object? sender, TappedEventArgs e) => await OpenAsync(Memories, e);
+
+    private async void OnRecentTapped(object? sender, TappedEventArgs e) => await OpenAsync(Recent, e);
+
+    private async Task OpenAsync(ObservableCollection<LibraryRow> list, TappedEventArgs e)
+    {
+        var rows = list.ToList(); // a refresh must not change what the viewer is swiping through
+        if (_viewerOpen || e.Parameter is not LibraryRow row || rows.IndexOf(row) is not (>= 0 and var index))
+        {
+            return;
+        }
+
+        _viewerOpen = true;
+        try
+        {
+            await Navigation.PushModalAsync(new ViewerPage(_library, _actions, _player, rows, index, () => Task.CompletedTask, () =>
+            {
+                _photosFor = null; // a photo was deleted
+                _photosTriedAt = default;
+            }));
+        }
+        finally
+        {
+            _viewerOpen = false;
+        }
+    }
+
+    private async void OnAllPhotosClicked(object? sender, EventArgs e) => await Shell.Current.GoToAsync("//library");
 
     private async void OnUpdateClicked(object? sender, EventArgs e) => await _updateActions.InstallAsync(this, Downloads);
 

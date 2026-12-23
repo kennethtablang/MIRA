@@ -1,4 +1,6 @@
 ﻿using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
@@ -10,6 +12,7 @@ public partial class App : System.Windows.Application
 {
     private FileStream? _instanceLock;
     private MiraHost? _host;
+    private EventWaitHandle? _showRequest;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -36,8 +39,16 @@ public partial class App : System.Windows.Application
 
         // One instance per data directory (FR-SRV-010). The lock file is released by the OS even after a crash.
         _instanceLock = TryAcquireInstanceLock(launch.DataDirectory);
+        var background = e.Args.Contains(DesktopShell.BackgroundArgument);
         if (_instanceLock is null)
         {
+            // Usually it is running hidden next to the clock: starting MIRA again means "show me the window".
+            if (background || TryShowRunningInstance(launch.DataDirectory))
+            {
+                Shutdown();
+                return;
+            }
+
             MessageBox.Show(
                 $"MIRA is already running with this data folder:\n\n{launch.DataDirectory}\n\nUse the window that is already open.",
                 "MIRA is already running", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -45,10 +56,35 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        _host = new MiraHost(launch.ToHostOptions());
-        var window = new MainWindow(_host, launch);
+        var shell = new DesktopShell(launch);
+        _host = new MiraHost(launch.ToHostOptions(shell));
+        var window = new MainWindow(_host, launch, shell);
         MainWindow = window;
-        window.Show();
+        SessionEnding += (_, _) => window.ExitOnClose = true;
+        _showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, ShowRequestName(launch.DataDirectory));
+        ThreadPool.RegisterWaitForSingleObject(_showRequest, (_, _) => Dispatcher.InvokeAsync(window.ShowFromTray), null, Timeout.Infinite, executeOnlyOnce: false);
+        if (!background)
+        {
+            window.Show();
+        }
+
+        _ = window.StartAsync();
+    }
+
+    private static string ShowRequestName(string dataDirectory) =>
+        @"Local\MIRA-show-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(dataDirectory).ToUpperInvariant())))[..32];
+
+    private static bool TryShowRunningInstance(string dataDirectory)
+    {
+        if (!EventWaitHandle.TryOpenExisting(ShowRequestName(dataDirectory), out var request))
+        {
+            return false;
+        }
+
+        using (request)
+        {
+            return request.Set();
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

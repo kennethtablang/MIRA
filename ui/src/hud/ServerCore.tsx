@@ -23,7 +23,7 @@ const stateCaption: Record<ServerState, string> = {
  * Central status core: concentric rings that rotate while the server is alive and freeze when it is not.
  * The state word in the middle never moves, so status is readable at a glance (NFR-USA-001).
  */
-export function ServerCore({ state, port }: { state?: ServerState; port?: number }) {
+export function ServerCore({ state }: { state?: ServerState }) {
   const s = state ?? 'Starting'
   const tone = stateTone[s]
   const alive = s === 'Running' || s === 'Starting'
@@ -74,10 +74,8 @@ export function ServerCore({ state, port }: { state?: ServerState; port?: number
       </svg>
 
       <div className="core-center">
-        <div className="core-label">Server core</div>
         <div className="core-state">{s}</div>
         <div className="core-caption">{stateCaption[s]}</div>
-        {port != null && <div className="core-port">LINK :{port}</div>}
       </div>
     </div>
   )

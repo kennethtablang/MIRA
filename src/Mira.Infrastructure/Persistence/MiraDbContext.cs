@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Mira.Application.Abstractions;
 using Mira.Domain.Entities;
+using Mira.Domain.Enums;
 
 namespace Mira.Infrastructure.Persistence;
 
@@ -16,6 +17,8 @@ public sealed class MiraDbContext(DbContextOptions<MiraDbContext> options) : DbC
     public DbSet<PairingSession> PairingSessions => Set<PairingSession>();
     public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
     public DbSet<DeviceBackup> DeviceBackups => Set<DeviceBackup>();
+    public DbSet<Album> Albums => Set<Album>();
+    public DbSet<AlbumItem> AlbumItems => Set<AlbumItem>();
     public DbSet<UploadSession> UploadSessions => Set<UploadSession>();
     public DbSet<UploadChunk> UploadChunks => Set<UploadChunk>();
     public DbSet<UploadHistory> UploadHistory => Set<UploadHistory>();
@@ -81,7 +84,9 @@ public sealed class MiraDbContext(DbContextOptions<MiraDbContext> options) : DbC
             e.Property(x => x.OriginalName).HasMaxLength(255);
             e.Property(x => x.StoredName).HasMaxLength(255);
             e.Property(x => x.RelativePath).HasMaxLength(1024);
+            e.Property(x => x.Health).HasDefaultValue(FileHealth.Unknown); // for files stored before health checks existed
             e.HasIndex(x => new { x.Sha256, x.SizeBytes });
+            e.HasIndex(x => x.VerifiedAt);
             e.HasOne(x => x.StorageDestination).WithMany().HasForeignKey(x => x.StorageDestinationId).OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -93,8 +98,22 @@ public sealed class MiraDbContext(DbContextOptions<MiraDbContext> options) : DbC
             e.HasIndex(x => x.UploadedAt);
             e.HasIndex(x => x.OriginalName);
             e.HasIndex(x => x.StoredFileId);
+            e.HasIndex(x => x.DeletedAt);
             e.HasOne(x => x.Device).WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.StoredFile).WithMany(x => x.Backups).HasForeignKey(x => x.StoredFileId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        model.Entity<Album>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.HasOne(x => x.Device).WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Items).WithOne().HasForeignKey(x => x.AlbumId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<AlbumItem>(e =>
+        {
+            e.HasKey(x => new { x.AlbumId, x.BackupId });
+            e.HasOne(x => x.Backup).WithMany().HasForeignKey(x => x.BackupId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<UploadSession>(e =>

@@ -104,6 +104,11 @@ internal static class DeviceApiHost
             .RequireAuthorization(new AuthorizationPolicyBuilder(MiraAuth.DeviceScheme).RequireAuthenticatedUser().Build());
         DeviceEndpoints.Map(api, device);
         LibraryEndpoints.Map(device);
+        // Albums belong to a phone, so only a phone can create one. Deleting for good is only possible on the PC:
+        // a lost phone must not be able to destroy backups.
+        device.MapPost("/albums", async (Mira.Application.Library.AlbumNameRequest request, System.Security.Claims.ClaimsPrincipal user,
+                Mira.Application.Library.CollectionService collections, CancellationToken ct) =>
+            TypedResults.Ok(await collections.CreateAlbumAsync(user.GetDevice().DeviceId, request, ct))).WithTags("Albums");
 
         app.MapFallback((HttpContext ctx) => ProblemWriter.WriteAsync(ctx, StatusCodes.Status404NotFound, "NOT_FOUND", "Unknown API endpoint."));
         return app;

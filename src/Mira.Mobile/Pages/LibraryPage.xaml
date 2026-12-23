@@ -2,25 +2,45 @@
 <pages:HudPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
                xmlns:pages="clr-namespace:Mira.Mobile.Pages"
+               xmlns:core="clr-namespace:Mira.Mobile.Core"
                xmlns:hud="clr-namespace:Mira.Mobile.Hud"
                x:Class="Mira.Mobile.Pages.LibraryPage"
                x:Name="Root"
                x:DataType="pages:LibraryPage"
                Title="Library">
-  <Grid RowDefinitions="Auto,Auto,Auto,*" Padding="16,20,16,12" RowSpacing="10">
-    <VerticalStackLayout>
-      <Label Text="BACKUP LIBRARY" Style="{StaticResource Title}" />
-      <Label Text="{Binding Summary}" Style="{StaticResource Mono}" />
-    </VerticalStackLayout>
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Padding="16,20,16,12" RowSpacing="10">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <VerticalStackLayout>
+        <Label Text="BACKUP LIBRARY" Style="{StaticResource Title}" />
+        <Label Text="{Binding Summary}" Style="{StaticResource Mono}" />
+      </VerticalStackLayout>
+      <Button Grid.Column="1" Text="{Binding SelectText}" Clicked="OnSelectClicked" IsVisible="{Binding CanSelect}" Padding="12,8" FontSize="11" VerticalOptions="Center" />
+    </Grid>
 
     <SearchBar Grid.Row="1" Placeholder="Search file names" Text="{Binding Search}" SearchButtonPressed="OnSearch" />
 
-    <Grid Grid.Row="2" ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
-      <Button Grid.Column="0" Text="GALLERY" Clicked="OnFilterClicked" CommandParameter="Gallery" BackgroundColor="{Binding GalleryColor}" Padding="2,8" FontSize="11" CharacterSpacing="0.5" />
-      <Button Grid.Column="1" Text="VIDEOS" Clicked="OnFilterClicked" CommandParameter="Video" BackgroundColor="{Binding VideoColor}" Padding="2,8" FontSize="11" CharacterSpacing="0.5" />
-      <Button Grid.Column="2" Text="DOCS" Clicked="OnFilterClicked" CommandParameter="Document" BackgroundColor="{Binding DocColor}" Padding="2,8" FontSize="11" CharacterSpacing="0.5" />
-      <Button Grid.Column="3" Text="ALL" Clicked="OnFilterClicked" CommandParameter="All" BackgroundColor="{Binding AllColor}" Padding="2,8" FontSize="11" CharacterSpacing="0.5" />
-    </Grid>
+    <VerticalStackLayout Grid.Row="2" Spacing="8">
+      <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+        <HorizontalStackLayout x:Name="FilterBar" Spacing="6">
+          <Button Text="GALLERY" Clicked="OnFilterClicked" CommandParameter="Gallery" Padding="12,8" FontSize="11" CharacterSpacing="0.5" />
+          <Button Text="VIDEOS" Clicked="OnFilterClicked" CommandParameter="Video" Padding="12,8" FontSize="11" CharacterSpacing="0.5" />
+          <Button Text="DOCS" Clicked="OnFilterClicked" CommandParameter="Document" Padding="12,8" FontSize="11" CharacterSpacing="0.5" />
+          <Button Text="ALL" Clicked="OnFilterClicked" CommandParameter="All" Padding="12,8" FontSize="11" CharacterSpacing="0.5" />
+          <Button Text="FAVORITES" Clicked="OnFilterClicked" CommandParameter="Favorites" Padding="12,8" FontSize="11" CharacterSpacing="0.5" />
+          <Button Text="ALBUMS" Clicked="OnFilterClicked" CommandParameter="Albums" Padding="12,8" FontSize="11" CharacterSpacing="0.5" />
+          <Button Text="TRASH" Clicked="OnFilterClicked" CommandParameter="Trash" Padding="12,8" FontSize="11" CharacterSpacing="0.5" />
+        </HorizontalStackLayout>
+      </ScrollView>
+      <Label Text="Files here are deleted for good 30 days after you delete them. Copies on this phone are not touched."
+             Style="{StaticResource Muted}" IsVisible="{Binding IsTrash}" />
+      <Button Text="NEW ALBUM" Clicked="OnNewAlbumClicked" IsVisible="{Binding IsAlbumList}" />
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" IsVisible="{Binding IsAlbumOpen}">
+        <Button Text="◂" Clicked="OnAlbumBackClicked" Padding="14,8" SemanticProperties.Description="Back to all albums" />
+        <Label Grid.Column="1" Text="{Binding AlbumName}" FontFamily="{StaticResource FontBodyBold}" VerticalOptions="Center" LineBreakMode="TailTruncation" />
+        <Button Grid.Column="2" Text="RENAME" Clicked="OnRenameAlbumClicked" Padding="10,8" FontSize="11" />
+        <Button Grid.Column="3" Text="DELETE" Clicked="OnDeleteAlbumClicked" Padding="10,8" FontSize="11" />
+      </Grid>
+    </VerticalStackLayout>
 
     <!-- Photos and videos, newest first, grouped by day -->
     <RefreshView Grid.Row="3" IsRefreshing="{Binding IsLoading}" Command="{Binding ReloadCommand}" IsVisible="{Binding IsGallery}">
@@ -48,6 +68,11 @@
               <Image Source="{Binding Thumbnail}" Aspect="AspectFill" />
               <Label Text="▶" IsVisible="{Binding IsVideo}" FontSize="12" TextColor="White" BackgroundColor="#99000000" Padding="6,2"
                      HorizontalOptions="End" VerticalOptions="Start" Margin="4" />
+              <Label Text="♥" IsVisible="{Binding IsFavorite}" FontSize="12" TextColor="White" BackgroundColor="#99000000" Padding="6,2"
+                     HorizontalOptions="Start" VerticalOptions="End" Margin="4" />
+              <Border IsVisible="{Binding IsSelected}" BackgroundColor="#5900E5FF" Stroke="{StaticResource Accent}" StrokeThickness="3" InputTransparent="True">
+                <Label Text="✓" FontSize="28" TextColor="White" HorizontalOptions="Center" VerticalOptions="Center" />
+              </Border>
             </Grid>
           </DataTemplate>
         </CollectionView.ItemTemplate>
@@ -69,7 +94,8 @@
               <Border.GestureRecognizers>
                 <TapGestureRecognizer Tapped="OnRowTapped" CommandParameter="{Binding .}" />
               </Border.GestureRecognizers>
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <Label Grid.Column="2" Text="✓" FontSize="22" TextColor="{StaticResource Accent}" VerticalOptions="Center" IsVisible="{Binding IsSelected}" />
                 <Label Text="{Binding Badge}" Style="{StaticResource Mono}" TextColor="{StaticResource Accent}" WidthRequest="44" VerticalOptions="Center" />
                 <VerticalStackLayout Grid.Column="1">
                   <Label Text="{Binding Item.Name}" FontFamily="{StaticResource FontBodyBold}" LineBreakMode="MiddleTruncation" />
@@ -81,6 +107,42 @@
         </CollectionView.ItemTemplate>
       </CollectionView>
     </RefreshView>
+
+    <RefreshView Grid.Row="3" IsRefreshing="{Binding IsLoading}" Command="{Binding ReloadCommand}" IsVisible="{Binding IsAlbumList}">
+      <CollectionView ItemsSource="{Binding Albums}" SelectionMode="None">
+        <CollectionView.EmptyView>
+          <Label Text="{Binding EmptyText}" Style="{StaticResource Muted}" HorizontalTextAlignment="Center" Margin="0,40" />
+        </CollectionView.EmptyView>
+        <CollectionView.ItemsLayout>
+          <LinearItemsLayout Orientation="Vertical" ItemSpacing="8" />
+        </CollectionView.ItemsLayout>
+        <CollectionView.ItemTemplate>
+          <DataTemplate x:DataType="core:AlbumDto">
+            <Border Style="{StaticResource Panel}" Padding="14,14">
+              <Border.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnAlbumTapped" CommandParameter="{Binding .}" />
+              </Border.GestureRecognizers>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <Label Text="{Binding Name}" FontFamily="{StaticResource FontBodyBold}" LineBreakMode="TailTruncation" />
+                <Label Grid.Column="1" Text="{Binding Count}" Style="{StaticResource Mono}" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </CollectionView.ItemTemplate>
+      </CollectionView>
+    </RefreshView>
+
+    <!-- Actions for the selected files -->
+    <Grid Grid.Row="4" IsVisible="{Binding IsSelecting}">
+      <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,*,*" ColumnSpacing="6" RowSpacing="6" IsVisible="{Binding IsNotTrash}">
+        <Button Text="SAVE" Clicked="OnSaveSelected" Padding="4,10" FontSize="12" />
+        <Button Grid.Column="1" Text="SHARE" Clicked="OnShareSelected" Padding="4,10" FontSize="12" />
+        <Button Grid.Column="2" Text="{Binding FavoriteText}" Clicked="OnFavoriteSelected" Padding="4,10" FontSize="12" />
+        <Button Grid.Row="1" Text="ALBUM" Clicked="OnAlbumSelected" Padding="4,10" FontSize="12" />
+        <Button Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="MOVE TO TRASH" Style="{StaticResource DangerButton}" Clicked="OnTrashSelected" Padding="4,10" FontSize="12" />
+      </Grid>
+      <Button Text="RESTORE" Clicked="OnRestoreSelected" IsVisible="{Binding IsTrash}" />
+    </Grid>
 
     <hud:DownloadPanel x:Name="Downloads" Grid.Row="3" VerticalOptions="End" />
   </Grid>

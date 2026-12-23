@@ -15,6 +15,8 @@ public interface IMiraDbContext
     DbSet<PairingSession> PairingSessions { get; }
     DbSet<StoredFile> StoredFiles { get; }
     DbSet<DeviceBackup> DeviceBackups { get; }
+    DbSet<Album> Albums { get; }
+    DbSet<AlbumItem> AlbumItems { get; }
     DbSet<UploadSession> UploadSessions { get; }
     DbSet<UploadChunk> UploadChunks { get; }
     DbSet<UploadHistory> UploadHistory { get; }

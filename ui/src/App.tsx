@@ -6,6 +6,7 @@ import { BootSequence } from './hud/BootSequence'
 import { UpdateNotice } from './hud/Updates'
 import { NavBar, type StatusChip } from './hud/NavBar'
 import { Overview } from './pages/Overview'
+import { LibraryPage, type View } from './pages/Library'
 import { StoragePage } from './pages/Storage'
 import { DevicesPage } from './pages/Devices'
 import { ActivityPage } from './pages/Activity'
@@ -13,6 +14,7 @@ import { SettingsPage } from './pages/Settings'
 
 const pages = [
   { id: 'overview', label: 'Overview' },
+  { id: 'library', label: 'Library' },
   { id: 'storage', label: 'Storage' },
   { id: 'devices', label: 'Devices' },
   { id: 'activity', label: 'Activity' },
@@ -23,9 +25,15 @@ export type PageId = (typeof pages)[number]['id']
 
 export default function App() {
   const [page, setPage] = useState<PageId>('overview')
+  const [libraryStart, setLibraryStart] = useState<{ view: View; open: string }>()
   const [booting, setBooting] = useState(true)
   const finishBoot = useCallback(() => setBooting(false), [])
   const status = useData(() => api.get<ServerStatus>('/server/status'), 3000)
+
+  function navigate(next: PageId) {
+    setLibraryStart(undefined)
+    setPage(next)
+  }
 
   if (!bootstrap) {
     return (
@@ -59,11 +67,12 @@ export default function App() {
 
       {booting && <BootSequence onDone={finishBoot} />}
 
-      <NavBar items={pages} current={page} onSelect={setPage} status={chips} />
+      <NavBar items={pages} current={page} onSelect={navigate} status={chips} />
 
       <main className={`content ${booting ? 'is-booting' : 'booted'}`} key={page}>
         {s && page !== 'settings' && <UpdateNotice update={s.update} onChanged={status.refresh} />}
-        {page === 'overview' && <Overview status={s} statusError={status.error} onNavigate={setPage} />}
+        {page === 'overview' && <Overview status={s} statusError={status.error} onNavigate={navigate} onOpenPhoto={(view, open) => { setLibraryStart({ view, open }); setPage('library') }} />}
+        {page === 'library' && <LibraryPage start={libraryStart} />}
         {page === 'storage' && <StoragePage onChanged={status.refresh} />}
         {page === 'devices' && <DevicesPage status={s} />}
         {page === 'activity' && <ActivityPage />}

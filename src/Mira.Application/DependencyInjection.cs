@@ -20,6 +20,10 @@ public static class DependencyInjection
         services.AddScoped<DeviceService>();
         services.AddScoped<UploadService>();
         services.AddScoped<LibraryService>();
+        services.AddScoped<CollectionService>();
+        services.AddScoped<IntegrityService>();
+        services.AddScoped<ExportService>();
+        services.AddScoped<InsightsService>();
         services.AddSingleton<StorageLocator>();
         return services;
     }

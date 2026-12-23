@@ -23,7 +23,7 @@ export function DevicesPage({ status }: { status?: ServerStatus }) {
 
   return (
     <>
-      <PageHeader index="03" title="Device network" subtitle="Only phones you pair here can back up to or restore from this computer." />
+      <PageHeader title="Devices" subtitle="Only phones you pair here can back up to or restore from this computer." />
 
       {status && !status.storage.isAvailable && (
         <Alert tone="warn" title="Storage not ready">Phones can pair, but uploads will wait until a storage drive is ready.</Alert>
@@ -31,11 +31,12 @@ export function DevicesPage({ status }: { status?: ServerStatus }) {
       {error && <Alert tone="danger" title="Pairing failed">{error}</Alert>}
 
       <div className="devices-grid">
-        <Panel title="Proximity scan" tag="RDR-01">
+        <Panel title="Last seen">
           <Radar devices={devices.data ?? []} />
           <p className="note">Nearer the centre means seen more recently. Faded contacts have not checked in for a while.</p>
         </Panel>
 
+        <div className="stack">
         {pairing ? (
           <PairingPanel
             pairing={pairing}
@@ -45,7 +46,7 @@ export function DevicesPage({ status }: { status?: ServerStatus }) {
             }}
           />
         ) : (
-          <Panel title="Pair new device" tag="AUTH-01">
+          <Panel title="Pair new device">
             <p className="muted">
               Generates a one-time code and QR code, valid for 10 minutes. Scan it with the MIRA app on the phone while both are on the same network.
             </p>
@@ -57,20 +58,17 @@ export function DevicesPage({ status }: { status?: ServerStatus }) {
             </div>
           </Panel>
         )}
-      </div>
 
-      <Panel title="Registered devices" tag="DEV-02">
+      <Panel title="Paired phones">
         {devices.data?.length === 0 && <p className="empty">No devices paired yet.</p>}
         {devices.data && devices.data.length > 0 && (
           <table className="hud-table">
             <thead>
               <tr>
                 <th>Device</th>
-                <th>Platform</th>
                 <th>Status</th>
                 <th className="num">Backups</th>
                 <th>Last contact</th>
-                <th>Paired</th>
                 <th />
               </tr>
             </thead>
@@ -82,6 +80,8 @@ export function DevicesPage({ status }: { status?: ServerStatus }) {
           </table>
         )}
       </Panel>
+        </div>
+      </div>
     </>
   )
 }
@@ -107,14 +107,15 @@ function DeviceRow({ device, onChanged }: { device: Device; onChanged: () => voi
   const revoked = device.status === 'Revoked'
   return (
     <tr className={revoked ? 'dim' : ''}>
-      <td className="strong">{device.name}</td>
-      <td className="mono">{device.platform}</td>
+      <td>
+        <span className="strong">{device.name}</span>
+        <div className="muted small">{device.platform}, paired {formatDate(device.registeredAt)}</div>
+      </td>
       <td>
         {revoked ? <StatusTag tone="danger">Revoked</StatusTag> : device.isOnline ? <StatusTag tone="success">Online</StatusTag> : <StatusTag tone="default">Offline</StatusTag>}
       </td>
       <td className="num mono">{device.backupCount.toLocaleString()}</td>
       <td className="mono" title={formatDate(device.lastSeenAt)}>{formatAgo(device.lastSeenAt)}</td>
-      <td className="mono">{formatDate(device.registeredAt)}</td>
       <td className="row-actions">
         {error && <span className="error-text">{error}</span>}
         {!revoked && !confirming && (
@@ -169,7 +170,7 @@ function PairingPanel({ pairing, onDone }: { pairing: PairingCreated; onDone: ()
   }
 
   return (
-    <Panel title="Pairing channel" tag="AUTH-01" tone={completed ? 'success' : expired ? 'warn' : 'default'} className="pairing">
+    <Panel title="Pairing channel" tone={completed ? 'success' : expired ? 'warn' : 'default'} className="pairing">
       <div className="pairing-body">
         <div className="pairing-qr">
           <span className="br br-tl" aria-hidden />

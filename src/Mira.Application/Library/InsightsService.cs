@@ -1,0 +1,113 @@
+using Microsoft.EntityFrameworkCore;
+using Mira.Application.Abstractions;
+using Mira.Application.Storage;
+using Mira.Domain.Enums;
+
+namespace Mira.Application.Library;
+
+public sealed record CategoryUsage(FileCategory Category, int Files, long Bytes);
+
+public sealed record DeviceUsage(Guid DeviceId, string Name, int Files, long Bytes);
+
+public sealed record LargeFile(Guid FileId, Guid BackupId, string Name, string DeviceName, FileCategory Category, long SizeBytes);
+
+/// <param name="Categories">Space on the drive: a file shared by two phones counts once.</param>
+/// <param name="Devices">What each phone has backed up: a shared file counts for both.</param>
+/// <param name="TrashBytes">Size of the trashed backups.</param>
+public sealed record UsageDto(IReadOnlyList<CategoryUsage> Categories, IReadOnlyList<DeviceUsage> Devices, IReadOnlyList<LargeFile> Largest, long TrashBytes);
+
+public enum AttentionLevel
+{
+    Warning = 0,
+    Problem = 1,
+}
+
+/// <summary>Something the owner should do something about.</summary>
+/// <param name="Key">Stays the same while the problem lasts, so that it is announced once.</param>
+/// <param name="Page">The dashboard page that helps.</param>
+public sealed record AttentionItem(string Key, AttentionLevel Level, string Title, string Text, string Page);
+
+/// <summary>Answers "are my files safe?", "what uses the space?" and "what happened on this day?".</summary>
+public sealed class InsightsService(IMiraDbContext db, StorageState storage, TimeProvider clock)
+{
+    /// <summary>A phone that hasn't contacted MIRA for this long probably isn't backing up any more.</summary>
+    public static readonly TimeSpan SilentAfter = TimeSpan.FromDays(7);
+
+    /// <summary>Phones need some time to find the PC again after it was off.</summary>
+    public static readonly TimeSpan ReconnectTime = TimeSpan.FromHours(2);
+
+    private const int MaxMemories = 60;
+
+    public async Task<UsageDto> GetUsageAsync(CancellationToken ct)
+    {
+        var categories = await db.StoredFiles.GroupBy(f => f.Category)
+            .Select(g => new { g.Key, Files = g.Count(), Bytes = g.Sum(f => f.SizeBytes) }).ToListAsync(ct);
+        var perDevice = await db.DeviceBackups.Where(b => b.DeletedAt == null).GroupBy(b => b.DeviceId)
+            .Select(g => new { g.Key, Files = g.Count(), Bytes = g.Sum(b => b.StoredFile.SizeBytes) }).ToListAsync(ct);
+        var names = await db.Devices.ToDictionaryAsync(d => d.Id, d => d.Name, ct);
+        var largest = await db.DeviceBackups.AsNoTracking().Where(b => b.DeletedAt == null)
+            .OrderByDescending(b => b.StoredFile.SizeBytes).ThenBy(b => b.Id).Take(8)
+            .Select(b => new LargeFile(b.StoredFileId, b.Id, b.OriginalName, b.Device.Name, b.Category, b.StoredFile.SizeBytes)).ToListAsync(ct);
+        var trash = await db.DeviceBackups.Where(b => b.DeletedAt != null).SumAsync(b => (long?)b.StoredFile.SizeBytes, ct) ?? 0;
+        return new UsageDto(
+            categories.OrderByDescending(c => c.Bytes).Select(c => new CategoryUsage(c.Key, c.Files, c.Bytes)).ToList(),
+            perDevice.OrderByDescending(d => d.Bytes).Select(d => new DeviceUsage(d.Key, names.GetValueOrDefault(d.Key, "Unknown device"), d.Files, d.Bytes)).ToList(),
+            largest, trash);
+    }
+
+    public async Task<IReadOnlyList<AttentionItem>> GetAttentionAsync(DateTime serverStartedAt, CancellationToken ct)
+    {
+        var items = new List<AttentionItem>();
+        var now = clock.GetUtcNow().UtcDateTime;
+        var devices = await db.Devices.AsNoTracking().Where(d => d.Status == DeviceStatus.Active)
+            .Select(d => new { d.Id, d.Name, Seen = d.LastSeenAt ?? d.RegisteredAt }).ToListAsync(ct);
+
+        var drive = storage.Current;
+        if (drive.CheckedAt != DateTime.MinValue && devices.Count > 0 && drive.Availability != StorageAvailability.Available)
+        {
+            items.Add(new AttentionItem($"storage:{drive.Availability}", AttentionLevel.Problem, "Backup drive not available",
+                $"{drive.Message} Phones keep their files queued until it is back.", "storage"));
+        }
+        else if (drive.IsLowSpace)
+        {
+            items.Add(new AttentionItem("storage:low", AttentionLevel.Warning, "Backup drive almost full", drive.Message, "storage"));
+        }
+
+        var broken = await db.StoredFiles.CountAsync(f => f.Health == FileHealth.Damaged || f.Health == FileHealth.Missing, ct);
+        if (broken > 0)
+        {
+            items.Add(new AttentionItem($"health:{broken}", AttentionLevel.Problem,
+                broken == 1 ? "1 backed-up file is damaged or missing" : $"{broken} backed-up files are damaged or missing",
+                "The file health check found this. See which files under Storage.", "storage"));
+        }
+
+        if (now - serverStartedAt >= ReconnectTime)
+        {
+            items.AddRange(devices.Where(d => now - d.Seen >= SilentAfter).Select(d => new AttentionItem($"silent:{d.Id}", AttentionLevel.Warning,
+                $"{d.Name} has stopped checking in",
+                $"Last contact {(int)(now - d.Seen).TotalDays} days ago, so new photos on it are not backed up. Open MIRA on the phone while it is on your network.",
+                "devices")));
+        }
+
+        return items;
+    }
+
+    /// <summary>Photos and videos taken on today's date in earlier years, newest first.</summary>
+    /// <param name="offsetMinutes">The caller's distance from UTC, because "today" and the day a photo was taken are local.</param>
+    public async Task<IReadOnlyList<BackupItemDto>> GetMemoriesAsync(int offsetMinutes, Guid? restrictToDevice, CancellationToken ct)
+    {
+        double offset = Math.Clamp(offsetMinutes, -14 * 60, 14 * 60);
+        var today = clock.GetUtcNow().UtcDateTime.AddMinutes(offset);
+        int year = today.Year, month = today.Month, day = today.Day;
+        return await db.DeviceBackups.AsNoTracking()
+            .Where(b => b.DeletedAt == null && (restrictToDevice == null || b.DeviceId == restrictToDevice) &&
+                        (b.Category == FileCategory.Photo || b.Category == FileCategory.Video) && b.OriginalCreatedAt != null &&
+                        b.OriginalCreatedAt.Value.AddMinutes(offset).Month == month && b.OriginalCreatedAt.Value.AddMinutes(offset).Day == day &&
+                        b.OriginalCreatedAt.Value.AddMinutes(offset).Year < year)
+            .OrderByDescending(b => b.OriginalCreatedAt).ThenBy(b => b.Id).Take(MaxMemories)
+            .Select(b => new BackupItemDto(
+                b.Id, b.StoredFileId, b.OriginalName, b.StoredFile.SizeBytes, b.MimeType, b.Category,
+                b.DeviceId, b.Device.Name, b.OriginalCreatedAt, b.UploadedAt, b.IsFavorite, b.DeletedAt))
+            .ToListAsync(ct);
+    }
+}

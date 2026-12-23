@@ -87,11 +87,12 @@ internal sealed class DesktopLaunch
         return new DesktopLaunch(exeDirectory, dataDirectory, port, devUiUrl?.TrimEnd('/'), isDevelopment);
     }
 
-    public MiraHostOptions ToHostOptions() => new()
+    public MiraHostOptions ToHostOptions(IDesktopShell shell) => new()
     {
         DataDirectory = DataDirectory,
         DeviceApiPort = DeviceApiPort,
         AdminPort = 0,
+        Shell = shell,
         UiRootPath = UiRoot,
         UiDevServerOrigin = DevUiUrl is null ? null : new Uri(DevUiUrl).GetLeftPart(UriPartial.Authority),
         EnableApiDocs = IsDevelopment,

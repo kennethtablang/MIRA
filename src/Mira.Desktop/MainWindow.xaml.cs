@@ -23,6 +23,10 @@ public partial class MainWindow : Window
 
     private readonly MiraHost _host;
     private readonly DesktopLaunch _launch;
+    private readonly DesktopShell _shell;
+    private readonly TrayIcon _tray;
+    private bool _hostReady;
+    private bool _webViewStarted;
     private Action? _primaryAction;
     private Action? _secondaryAction;
     private bool _readyToClose;
@@ -30,16 +34,67 @@ public partial class MainWindow : Window
     private bool _updating;
     private Uri? _uiOrigin;
 
-    internal MainWindow(MiraHost host, DesktopLaunch launch)
+    internal MainWindow(MiraHost host, DesktopLaunch launch, DesktopShell shell)
     {
         _host = host;
         _launch = launch;
+        _shell = shell;
         InitializeComponent();
-        Loaded += async (_, _) => await StartAsync();
+        _tray = new TrayIcon(ShowFromTray, Exit);
+        Closed += (_, _) => _tray.Dispose();
+        shell.NotificationRequested += (title, text) => Dispatcher.InvokeAsync(() => _tray.Tell(title, text));
+        IsVisibleChanged += (_, _) => OnVisibilityChanged();
         Closing += OnClosing;
         StateChanged += (_, _) => OnWindowStateChanged();
         Activated += (_, _) => OnActiveChanged();
         Deactivated += (_, _) => OnActiveChanged();
+    }
+
+    /// <summary>Set when closing must really end MIRA, even if it normally keeps running in the background.</summary>
+    public bool ExitOnClose { get; set; }
+
+    // ---------- Background ----------
+
+    public void ShowFromTray()
+    {
+        if (_readyToClose)
+        {
+            return;
+        }
+
+        Show();
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Activate();
+    }
+
+    private void Exit()
+    {
+        ExitOnClose = true;
+        ShowFromTray(); // shows that MIRA is stopping, and a window that was never shown can't be closed properly
+        Close();
+    }
+
+    private async void OnVisibilityChanged()
+    {
+        PostWindowState();
+        if (IsVisible)
+        {
+            await ShowDashboardAsync();
+        }
+    }
+
+    /// <summary>The dashboard is only created when the window is first shown: starting with Windows stays light.</summary>
+    private async Task ShowDashboardAsync()
+    {
+        if (_hostReady && IsVisible && !_webViewStarted && !_stopping)
+        {
+            _webViewStarted = true;
+            await InitializeWebViewAsync();
+        }
     }
 
     // ---------- Frameless window chrome ----------
@@ -93,7 +148,7 @@ public partial class MainWindow : Window
             {
                 type = "window",
                 maximized = WindowState == WindowState.Maximized,
-                minimized = WindowState == WindowState.Minimized, // the UI pauses polling and animation
+                minimized = WindowState == WindowState.Minimized || !IsVisible, // the UI pauses polling and animation
                 active = IsActive,
             }));
         }
@@ -172,7 +227,7 @@ public partial class MainWindow : Window
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
-    private async Task StartAsync()
+    internal async Task StartAsync()
     {
         ShowOverlay("Starting…", "Opening the database, checking storage and starting the server.");
         try
@@ -183,7 +238,8 @@ public partial class MainWindow : Window
         {
             ShowOverlay("MIRA could not start", $"{ex.Message}\n\nDetails were written to the log folder:\n{System.IO.Path.Combine(_launch.DataDirectory, "logs")}",
                 ("Open log folder", () => OpenExternal(System.IO.Path.Combine(_launch.DataDirectory, "logs"))),
-                ("Exit", Close));
+                ("Exit", Exit));
+            ShowFromTray(); // a hidden MIRA that isn't working would go unnoticed
             return;
         }
 
@@ -192,7 +248,8 @@ public partial class MainWindow : Window
         _host.Updates.ReadyToInstall += staged => Dispatcher.InvokeAsync(() => InstallUpdate(staged));
         UpdateTitle();
 
-        await InitializeWebViewAsync();
+        _hostReady = true;
+        await ShowDashboardAsync();
     }
 
     /// <summary>The new version installs itself: it waits for this process to close, replaces the files and starts MIRA.</summary>
@@ -215,7 +272,7 @@ public partial class MainWindow : Window
         }
 
         _updating = true;
-        Close();
+        Exit();
     }
 
     private async Task InitializeWebViewAsync()
@@ -231,7 +288,7 @@ public partial class MainWindow : Window
                 "MIRA's server is running, but its window needs the WebView2 Runtime to display the dashboard. " +
                 "Install the Evergreen WebView2 Runtime from Microsoft, then restart MIRA.",
                 ("Download WebView2", () => OpenExternal(WebView2DownloadUrl)),
-                ("Exit", Close));
+                ("Exit", Exit));
             return;
         }
 
@@ -243,7 +300,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             _host.Logger?.LogError(ex, "WebView2 failed to initialize");
-            ShowOverlay("The dashboard could not be displayed", $"WebView2 failed to start: {ex.Message}", ("Exit", Close));
+            ShowOverlay("The dashboard could not be displayed", $"WebView2 failed to start: {ex.Message}", ("Exit", Exit));
             return;
         }
 
@@ -306,7 +363,7 @@ public partial class MainWindow : Window
             else if (!_stopping)
             {
                 ShowOverlay("The dashboard could not be loaded", $"Navigation failed ({e.WebErrorStatus}).",
-                    ("Retry", () => WebView.CoreWebView2.Navigate(start.ToString())), ("Exit", Close));
+                    ("Retry", () => WebView.CoreWebView2.Navigate(start.ToString())), ("Exit", Exit));
             }
         };
         core.ProcessFailed += (_, e) =>
@@ -315,7 +372,7 @@ public partial class MainWindow : Window
             if (!_stopping)
             {
                 ShowOverlay("The dashboard stopped responding", "The server is still running. Reload the dashboard to continue.",
-                    ("Reload", () => WebView.Reload()), ("Exit", Close));
+                    ("Reload", () => WebView.Reload()), ("Exit", Exit));
             }
         };
 
@@ -332,6 +389,17 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (_stopping)
         {
+            return;
+        }
+
+        if (!ExitOnClose && _hostReady && _shell.KeepRunning)
+        {
+            Hide();
+            if (_shell.TakeTrayHint())
+            {
+                _tray.Tell("MIRA is still running", "Phones can keep backing up. Click the icon next to the clock to open MIRA, or right-click it to exit.");
+            }
+
             return;
         }
 
@@ -375,6 +443,7 @@ public partial class MainWindow : Window
             _ => " · Storage unavailable",
         };
         Title = $"MIRA — {api}{storage}";
+        _tray.SetText(Title);
     }
 
     private bool IsOwnOrigin(string uri) =>

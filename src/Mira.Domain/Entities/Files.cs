@@ -27,6 +27,11 @@ public sealed class StoredFile
 
     public DateTime CreatedAt { get; set; }
 
+    public FileHealth Health { get; set; }
+
+    /// <summary>When <see cref="Health"/> was determined. Null: not checked since it was stored.</summary>
+    public DateTime? VerifiedAt { get; set; }
+
     public List<DeviceBackup> Backups { get; set; } = [];
 }
 
@@ -46,6 +51,31 @@ public sealed class DeviceBackup
     public DateTime? OriginalCreatedAt { get; set; }
     public DateTime? OriginalModifiedAt { get; set; }
     public DateTime UploadedAt { get; set; }
+
+    public bool IsFavorite { get; set; }
+
+    /// <summary>When it was moved to the trash. Null: a normal backup.</summary>
+    public DateTime? DeletedAt { get; set; }
+}
+
+/// <summary>A named group of one phone's backups.</summary>
+public sealed class Album
+{
+    public Guid Id { get; set; }
+    public Guid DeviceId { get; set; }
+    public Device Device { get; set; } = null!;
+    public required string Name { get; set; }
+    public DateTime CreatedAt { get; set; }
+
+    public List<AlbumItem> Items { get; set; } = [];
+}
+
+public sealed class AlbumItem
+{
+    public Guid AlbumId { get; set; }
+    public Guid BackupId { get; set; }
+    public DeviceBackup Backup { get; set; } = null!;
+    public DateTime AddedAt { get; set; }
 }
 
 public sealed class UploadSession

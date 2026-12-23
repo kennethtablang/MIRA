@@ -15,10 +15,12 @@ public partial class ViewerPage : ContentPage
     private readonly IVideoPlayer _player;
     private readonly IReadOnlyList<LibraryRow> _rows; // grows as the gallery loads more
     private readonly Func<Task> _loadMore;
+    private readonly Action _listChanged;
     private int _index;
     private CancellationTokenSource _showing = new();
 
-    public ViewerPage(RemoteLibrary library, FileActions actions, IVideoPlayer player, IReadOnlyList<LibraryRow> rows, int index, Func<Task> loadMore)
+    public ViewerPage(RemoteLibrary library, FileActions actions, IVideoPlayer player, IReadOnlyList<LibraryRow> rows, int index, Func<Task> loadMore,
+        Action listChanged)
     {
         _library = library;
         _actions = actions;
@@ -26,6 +28,7 @@ public partial class ViewerPage : ContentPage
         _rows = rows;
         _index = index;
         _loadMore = loadMore;
+        _listChanged = listChanged;
         InitializeComponent();
         Photo.Swiped += OnSwiped;
         Photo.Tapped += () => TopBar.IsVisible = BottomBar.IsVisible = !TopBar.IsVisible;
@@ -61,6 +64,7 @@ public partial class ViewerPage : ContentPage
         NameLabel.Text = item.Name;
         DetailLabel.Text = _rows[_index].Detail;
         PlayButton.IsVisible = isVideo;
+        ShowActions();
         Message.IsVisible = false;
         Photo.Path = null;
         Busy.IsRunning = !isVideo;
@@ -102,6 +106,14 @@ public partial class ViewerPage : ContentPage
         }
     }
 
+    private void ShowActions()
+    {
+        var trashed = Item.DeletedAt is not null;
+        RestoreButton.IsVisible = trashed;
+        FavoriteButton.IsVisible = AlbumButton.IsVisible = DeleteButton.IsVisible = !trashed;
+        FavoriteButton.Text = Item.IsFavorite == true ? "UNFAVORITE" : "FAVORITE";
+    }
+
     private void ShowMessage(string text)
     {
         Message.Text = text;
@@ -125,6 +137,33 @@ public partial class ViewerPage : ContentPage
     private async void OnShareClicked(object? sender, EventArgs e) => await _actions.ShareAsync(this, Downloads, Item);
 
     private async void OnOpenClicked(object? sender, EventArgs e) => await _actions.OpenWithAsync(this, Downloads, Item);
+
+    private async void OnFavoriteClicked(object? sender, EventArgs e)
+    {
+        var row = _rows[_index];
+        var favorite = row.Item.IsFavorite != true;
+        if (await _actions.SetFavoriteAsync(this, [row.Item], favorite))
+        {
+            row.Item = row.Item with { IsFavorite = favorite };
+            ShowActions();
+        }
+    }
+
+    private async void OnAlbumClicked(object? sender, EventArgs e) => await _actions.AddToAlbumAsync(this, [Item]);
+
+    private async void OnDeleteClicked(object? sender, EventArgs e) => await CloseIfAsync(_actions.TrashAsync(this, [Item]));
+
+    private async void OnRestoreClicked(object? sender, EventArgs e) => await CloseIfAsync(_actions.RestoreAsync(this, [Item]));
+
+    /// <summary>The file is no longer in the list this viewer shows, so go back to the reloaded list.</summary>
+    private async Task CloseIfAsync(Task<bool> change)
+    {
+        if (await change)
+        {
+            _listChanged();
+            await Navigation.PopModalAsync();
+        }
+    }
 
     private async void OnCloseClicked(object? sender, EventArgs e) => await Navigation.PopModalAsync();
 }

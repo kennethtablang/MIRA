@@ -37,7 +37,7 @@ public sealed class DeviceService(
             .Select(d => new DeviceDto(
                 d.Id, d.Name, d.Platform, d.Status, d.RegisteredAt, d.LastSeenAt, d.RevokedAt,
                 d.Status == DeviceStatus.Active && d.LastSeenAt != null && d.LastSeenAt >= onlineSince,
-                db.DeviceBackups.Count(b => b.DeviceId == d.Id)))
+                db.DeviceBackups.Count(b => b.DeviceId == d.Id && b.DeletedAt == null)))
             .ToListAsync(ct);
     }
 

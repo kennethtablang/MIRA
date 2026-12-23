@@ -582,7 +582,9 @@ public sealed class UploadService(
 
     private async Task<StoredFile?> FindExistingCopyAsync(string sha256, long size, CancellationToken ct)
     {
-        var candidates = await db.StoredFiles.Where(f => f.Sha256 == sha256 && f.SizeBytes == size).ToListAsync(ct);
+        var candidates = await db.StoredFiles
+            .Where(f => f.Sha256 == sha256 && f.SizeBytes == size && f.Health != FileHealth.Damaged) // a good copy replaces a damaged one
+            .ToListAsync(ct);
         foreach (var candidate in candidates)
         {
             try
@@ -612,7 +614,11 @@ public sealed class UploadService(
                 b => b.DeviceId == session.DeviceId && b.StoredFileId == stored.Id && b.OriginalName == session.FileName, ct);
         }
 
-        if (backup is null)
+        if (backup is not null)
+        {
+            backup.DeletedAt = null; // backing a file up again takes it out of the trash
+        }
+        else
         {
             backup = new DeviceBackup
             {

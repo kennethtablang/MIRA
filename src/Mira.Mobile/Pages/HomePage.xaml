@@ -39,63 +39,109 @@
         </VerticalStackLayout>
       </Border>
 
-      <!-- Server -->
+      <!-- The answer to "are my photos safe?" -->
+      <Border Style="{StaticResource Panel}" Padding="18,20" IsVisible="{Binding IsPaired}">
+        <VerticalStackLayout Spacing="8">
+          <Label Text="{Binding Headline}" TextColor="{Binding HeadlineColor}" FontFamily="{StaticResource FontDisplay}" FontSize="24" />
+          <Label Text="{Binding HeadlineDetail}" FontSize="16" />
+          <VerticalStackLayout Spacing="6" IsVisible="{Binding IsRunning}" Margin="0,6,0,0">
+            <Label Text="{Binding ActivityTitle}" FontFamily="{StaticResource FontBodyBold}" FontSize="16" LineBreakMode="MiddleTruncation" />
+            <ProgressBar Progress="{Binding ActivityProgress}" HeightRequest="6" />
+            <Label Text="{Binding ActivityDetail}" Style="{StaticResource Mono}" />
+          </VerticalStackLayout>
+          <Label Text="{Binding Notice}" TextColor="{Binding NoticeColor}" FontSize="15" IsVisible="{Binding HasNotice}" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="10" Margin="0,8,0,0">
+            <Button Text="BACK UP NOW" Style="{StaticResource Primary}" Clicked="OnBackupNowClicked" IsEnabled="{Binding IsIdle}" Padding="6,12" FontSize="13" />
+            <Button Grid.Column="1" Text="{Binding PauseText}" Clicked="OnPauseClicked" Padding="6,12" FontSize="13" />
+          </Grid>
+        </VerticalStackLayout>
+      </Border>
+      <Button Text="ALLOW PHOTO ACCESS" Style="{StaticResource Primary}" Clicked="OnAllowMediaClicked" IsVisible="{Binding NeedsMediaAccess}" />
+
+      <VerticalStackLayout Spacing="8" IsVisible="{Binding HasMemories}">
+        <Grid ColumnDefinitions="*,Auto">
+          <Label Text="On this day" FontFamily="{StaticResource FontBodyBold}" FontSize="18" VerticalOptions="Center" />
+          
+        </Grid>
+        <CollectionView ItemsSource="{Binding Memories}" HeightRequest="124" SelectionMode="None" HorizontalScrollBarVisibility="Never">
+          <CollectionView.ItemsLayout>
+            <LinearItemsLayout Orientation="Horizontal" ItemSpacing="4" />
+          </CollectionView.ItemsLayout>
+          <CollectionView.ItemTemplate>
+            <DataTemplate x:DataType="pages:LibraryRow">
+              <Grid WidthRequest="124" HeightRequest="124" BackgroundColor="{StaticResource VoidRaised}" SemanticProperties.Description="{Binding Item.Name}">
+                <Grid.GestureRecognizers>
+                  <TapGestureRecognizer Tapped="OnMemoriesTapped" CommandParameter="{Binding .}" />
+                </Grid.GestureRecognizers>
+                <Label Text="{Binding Badge}" Style="{StaticResource Mono}" TextColor="{StaticResource Text3}" HorizontalOptions="Center" VerticalOptions="Center" />
+                <Image Source="{Binding Thumbnail}" Aspect="AspectFill" />
+                <Label Text="{Binding YearsAgo}" IsVisible="{Binding HasYearsAgo}" FontSize="13" TextColor="White" BackgroundColor="#99000000" Padding="6,2"
+                       HorizontalOptions="Start" VerticalOptions="End" Margin="4" />
+                <Label Text="▶" IsVisible="{Binding IsVideo}" FontSize="12" TextColor="White" BackgroundColor="#99000000" Padding="6,2"
+                       HorizontalOptions="End" VerticalOptions="Start" Margin="4" />
+              </Grid>
+            </DataTemplate>
+          </CollectionView.ItemTemplate>
+        </CollectionView>
+      </VerticalStackLayout>
+
+      <VerticalStackLayout Spacing="8" IsVisible="{Binding HasRecent}">
+        <Grid ColumnDefinitions="*,Auto">
+          <Label Text="Latest photos" FontFamily="{StaticResource FontBodyBold}" FontSize="18" VerticalOptions="Center" />
+          <Button Grid.Column="1" Text="ALL" Clicked="OnAllPhotosClicked" Padding="14,6" FontSize="12" />
+        </Grid>
+        <CollectionView ItemsSource="{Binding Recent}" HeightRequest="124" SelectionMode="None" HorizontalScrollBarVisibility="Never">
+          <CollectionView.ItemsLayout>
+            <LinearItemsLayout Orientation="Horizontal" ItemSpacing="4" />
+          </CollectionView.ItemsLayout>
+          <CollectionView.ItemTemplate>
+            <DataTemplate x:DataType="pages:LibraryRow">
+              <Grid WidthRequest="124" HeightRequest="124" BackgroundColor="{StaticResource VoidRaised}" SemanticProperties.Description="{Binding Item.Name}">
+                <Grid.GestureRecognizers>
+                  <TapGestureRecognizer Tapped="OnRecentTapped" CommandParameter="{Binding .}" />
+                </Grid.GestureRecognizers>
+                <Label Text="{Binding Badge}" Style="{StaticResource Mono}" TextColor="{StaticResource Text3}" HorizontalOptions="Center" VerticalOptions="Center" />
+                <Image Source="{Binding Thumbnail}" Aspect="AspectFill" />
+                <Label Text="{Binding YearsAgo}" IsVisible="{Binding HasYearsAgo}" FontSize="13" TextColor="White" BackgroundColor="#99000000" Padding="6,2"
+                       HorizontalOptions="Start" VerticalOptions="End" Margin="4" />
+                <Label Text="▶" IsVisible="{Binding IsVideo}" FontSize="12" TextColor="White" BackgroundColor="#99000000" Padding="6,2"
+                       HorizontalOptions="End" VerticalOptions="Start" Margin="4" />
+              </Grid>
+            </DataTemplate>
+          </CollectionView.ItemTemplate>
+        </CollectionView>
+      </VerticalStackLayout>
+
+      <!-- Details -->
       <Border Style="{StaticResource Panel}" IsVisible="{Binding IsPaired}">
-        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
-          <Label Text="SERVER LINK" Style="{StaticResource Eyebrow}" />
-          <Label Grid.Row="1" Text="{Binding ServerName}" FontFamily="{StaticResource FontBodyBold}" FontSize="20" />
-          <Label Grid.Row="2" Text="{Binding ServerAddress}" Style="{StaticResource Mono}" />
-          <VerticalStackLayout Grid.Column="1" Grid.RowSpan="3" VerticalOptions="Center" HorizontalOptions="End">
-            <Label Text="AUTO BACKUP" Style="{StaticResource Eyebrow}" HorizontalOptions="End" />
-            <Switch IsToggled="{Binding BackupEnabled}" HorizontalOptions="End"
-                    SemanticProperties.Description="Automatic backup" />
+        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+          <VerticalStackLayout>
+            <Label Text="{Binding CompletedCount}" Style="{StaticResource BigNumber}" />
+            <Label Text="Backed up" Style="{StaticResource Muted}" />
+          </VerticalStackLayout>
+          <VerticalStackLayout Grid.Column="1">
+            <Label Text="{Binding PendingCount}" Style="{StaticResource BigNumber}" />
+            <Label Text="Waiting" Style="{StaticResource Muted}" />
+          </VerticalStackLayout>
+          <VerticalStackLayout Grid.Column="2">
+            <Label Text="{Binding AttentionCount}" Style="{StaticResource BigNumber}" TextColor="{Binding AttentionColor}" />
+            <Label Text="Failed or paused" Style="{StaticResource Muted}" />
           </VerticalStackLayout>
         </Grid>
       </Border>
 
-      <!-- Activity -->
       <Border Style="{StaticResource Panel}" IsVisible="{Binding IsPaired}">
-        <VerticalStackLayout Spacing="8">
-          <Label Text="TRANSFER" Style="{StaticResource Eyebrow}" />
-          <Label Text="{Binding ActivityTitle}" FontFamily="{StaticResource FontBodyBold}" FontSize="18" LineBreakMode="MiddleTruncation" />
-          <ProgressBar Progress="{Binding ActivityProgress}" IsVisible="{Binding IsRunning}" HeightRequest="6" />
-          <Label Text="{Binding ActivityDetail}" Style="{StaticResource Mono}" IsVisible="{Binding IsRunning}" />
-          <Label Text="{Binding Notice}" TextColor="{Binding NoticeColor}" FontSize="15" IsVisible="{Binding HasNotice}" />
-        </VerticalStackLayout>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <VerticalStackLayout VerticalOptions="Center">
+            <Label Text="{Binding ServerName}" FontFamily="{StaticResource FontBodyBold}" FontSize="18" />
+            <Label Text="{Binding ServerAddress}" Style="{StaticResource Mono}" />
+          </VerticalStackLayout>
+          <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+            <Label Text="Automatic backup" Style="{StaticResource Muted}" />
+            <Switch IsToggled="{Binding BackupEnabled}" HorizontalOptions="End" SemanticProperties.Description="Automatic backup" />
+          </VerticalStackLayout>
+        </Grid>
       </Border>
-
-      <!-- Stats -->
-      <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12" IsVisible="{Binding IsPaired}">
-        <Border Style="{StaticResource Panel}">
-          <VerticalStackLayout>
-            <Label Text="PENDING" Style="{StaticResource Eyebrow}" />
-            <Label Text="{Binding PendingCount}" Style="{StaticResource BigNumber}" />
-            <Label Text="{Binding PendingSize}" Style="{StaticResource Mono}" />
-          </VerticalStackLayout>
-        </Border>
-        <Border Grid.Column="1" Style="{StaticResource Panel}">
-          <VerticalStackLayout>
-            <Label Text="LAST BACKUP" Style="{StaticResource Eyebrow}" />
-            <Label Text="{Binding LastBackup}" Style="{StaticResource BigNumber}" FontSize="18" Margin="0,6,0,0" />
-          </VerticalStackLayout>
-        </Border>
-        <Border Grid.Row="1" Style="{StaticResource Panel}">
-          <VerticalStackLayout>
-            <Label Text="BACKED UP" Style="{StaticResource Eyebrow}" />
-            <Label Text="{Binding CompletedCount}" Style="{StaticResource BigNumber}" TextColor="{StaticResource Success}" />
-          </VerticalStackLayout>
-        </Border>
-        <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource Panel}">
-          <VerticalStackLayout>
-            <Label Text="NEEDS ATTENTION" Style="{StaticResource Eyebrow}" />
-            <Label Text="{Binding AttentionCount}" Style="{StaticResource BigNumber}" TextColor="{Binding AttentionColor}" />
-          </VerticalStackLayout>
-        </Border>
-      </Grid>
-
-      <Button Text="BACK UP NOW" Style="{StaticResource Primary}" Clicked="OnBackupNowClicked" IsVisible="{Binding IsPaired}" IsEnabled="{Binding IsIdle}" />
-      <Button Text="{Binding PauseText}" Clicked="OnPauseClicked" IsVisible="{Binding IsPaired}" />
-      <Button Text="ALLOW PHOTO ACCESS" Clicked="OnAllowMediaClicked" IsVisible="{Binding NeedsMediaAccess}" />
     </VerticalStackLayout>
   </ScrollView>
 </pages:HudPage>

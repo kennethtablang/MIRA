@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import { errorMessage, formatDate } from '../lib'
 import type { ServerStatus } from '../types'
+import { BackgroundPanel } from '../hud/FileHealth'
 import { UpdatePanel } from '../hud/Updates'
 import { Alert, PageHeader, Panel, StatusTag } from '../hud/Hud'
 
@@ -28,12 +29,12 @@ export function SettingsPage({ status, onChanged }: { status?: ServerStatus; onC
 
   return (
     <>
-      <PageHeader index="05" title="System settings" />
+      <PageHeader title="Settings" />
 
-      <Panel title="Server control" tag="SYS-01" tone={link?.state === 'Error' ? 'danger' : 'default'}>
+      <div className="settings-cols">
+      <Panel title="Server control" tone={link?.state === 'Error' ? 'danger' : 'default'}>
         <p className="muted">
-          Phones connect while MIRA is open. Minimizing the window keeps the server running. Closing MIRA stops it, and phones keep their backups
-          queued until it runs again.
+          Phones connect while MIRA is open. Exiting MIRA stops the server, and phones keep their backups queued until it runs again.
         </p>
         {link?.error && <Alert tone="danger" title="Server error">{link.error}</Alert>}
         {error && <Alert tone="danger" title="Command failed">{error}</Alert>}
@@ -57,7 +58,9 @@ export function SettingsPage({ status, onChanged }: { status?: ServerStatus; onC
         </div>
       </Panel>
 
-      <Panel title="Connection" tag="NET-01">
+      <BackgroundPanel />
+
+      <Panel title="Connection">
         <p className="muted">
           Phones on the same Wi-Fi use one of these addresses. Windows may ask you to allow MIRA through the firewall the first time it runs. For
           access away from home, use a private VPN. Never expose this port to the internet.
@@ -74,7 +77,7 @@ export function SettingsPage({ status, onChanged }: { status?: ServerStatus; onC
 
       {status && status.update.state !== 'Disabled' && <UpdatePanel update={status.update} onChanged={onChanged} />}
 
-      <Panel title="Application data" tag="SYS-02">
+      <Panel title="Application data">
         <dl className="facts">
           <dt>Data folder</dt>
           <dd className="mono wrap">{status?.dataDirectory ?? '…'}</dd>
@@ -86,6 +89,7 @@ export function SettingsPage({ status, onChanged }: { status?: ServerStatus; onC
           replace MIRA's files by hand, close MIRA first and keep the Data folder.
         </p>
       </Panel>
+      </div>
     </>
   )
 }

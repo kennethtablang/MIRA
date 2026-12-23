@@ -66,7 +66,29 @@ public sealed record BackupItemDto(
     Guid DeviceId,
     string DeviceName,
     DateTime? OriginalCreatedAt,
-    DateTime UploadedAt);
+    DateTime UploadedAt,
+    bool? IsFavorite = null, // null: the PC runs a MIRA from before 0.3, without favorites, albums and trash
+    DateTime? DeletedAt = null);
+
+public sealed record FileActionRequest(IReadOnlyList<Guid> BackupIds, string Action);
+
+public sealed record ChangedDto(int Changed);
+
+public sealed record AlbumDto(Guid Id, string Name, int Count);
+
+public sealed record AlbumNameRequest(string Name);
+
+public sealed record AlbumItemsRequest(IReadOnlyList<Guid> BackupIds, bool Remove = false);
+
+/// <summary>What the library shows. Everything left out isn't filtered on.</summary>
+public sealed record LibraryQuery(
+    string? Search = null,
+    string? Category = null,
+    bool Media = false,
+    bool ByDateTaken = false,
+    bool Favorites = false,
+    bool Trash = false,
+    Guid? AlbumId = null);
 
 /// <summary>Contents of the pairing QR code shown by the desktop app.</summary>
 public sealed record PairingPayload(

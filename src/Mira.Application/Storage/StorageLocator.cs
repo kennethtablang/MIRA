@@ -45,6 +45,12 @@ public sealed class ResolvedDestination
     /// <summary>Generated images only: safe to delete at any time, they are made again on demand.</summary>
     public string ThumbnailsPath => Path.Combine(RootPath, ".mira", "thumbnails");
 
+    public string GetThumbnailFile(Guid fileId, string size)
+    {
+        var name = fileId.ToString("N");
+        return Path.Combine(ThumbnailsPath, name[..2], $"{name}-{size.ToLowerInvariant()}.jpg");
+    }
+
     public string GetStagingFile(Guid uploadId) => Path.Combine(StagingPath, $"{uploadId:N}.part");
 
     /// <summary>Maps a library-relative path to a full path, refusing anything that escapes the library (NFR-SEC-006).</summary>

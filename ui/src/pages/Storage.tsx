@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { api } from '../api'
+import { UsageBars } from '../hud/UsageBars'
+import { FileHealthPanel } from '../hud/FileHealth'
 import { errorMessage, formatBytes, storageLabel, useData } from '../lib'
-import type { Destination, Volume } from '../types'
+import type { Destination, Volume, Usage } from '../types'
 import { Alert, Meter, PageHeader, Panel, Readout, StatusTag } from '../hud/Hud'
 import { CapacityGauge } from '../hud/CapacityGauge'
 
 export function StoragePage({ onChanged }: { onChanged: () => void }) {
   const volumes = useData(() => api.get<Volume[]>('/storage/volumes'), 5000)
+  const usage = useData(() => api.get<Usage>('/usage'), 30000)
   const destination = useData(() => api.get<Destination>('/storage/destination'), 5000)
   const [selected, setSelected] = useState<string>()
   const [folder, setFolder] = useState('MIRA')
@@ -36,7 +39,7 @@ export function StoragePage({ onChanged }: { onChanged: () => void }) {
 
   return (
     <>
-      <PageHeader index="02" title="Storage matrix" subtitle="Backups are written to one drive you choose. MIRA never switches to another drive on its own." />
+      <PageHeader title="Storage" subtitle="Backups are written to one drive you choose. MIRA never switches to another drive on its own." />
 
       {d?.isConfigured && st && !st.isAvailable && (
         <Alert tone="danger" title={storageLabel(st.availability)}>
@@ -45,7 +48,7 @@ export function StoragePage({ onChanged }: { onChanged: () => void }) {
       )}
 
       <div className="storage-grid">
-        <Panel title="Capacity" tag="STO-01" tone={tone === 'success' ? 'default' : tone}>
+        <Panel title="Capacity" tone={tone === 'success' ? 'default' : tone}>
           <CapacityGauge
             totalBytes={st?.totalBytes ?? null}
             freeBytes={st?.freeBytes ?? null}
@@ -58,7 +61,8 @@ export function StoragePage({ onChanged }: { onChanged: () => void }) {
           </div>
         </Panel>
 
-        <Panel title="Active destination" tag="STO-02" tone={tone === 'success' ? 'default' : tone}>
+        <div className="stack">
+        <Panel title="Active destination" tone={tone === 'success' ? 'default' : tone}>
           {!d && <p className="muted">Scanning…</p>}
           {d && !d.isConfigured && <p className="empty">No destination selected. Choose a drive below.</p>}
           {d?.isConfigured && st && (
@@ -82,9 +86,35 @@ export function StoragePage({ onChanged }: { onChanged: () => void }) {
             on another device.
           </p>
         </Panel>
+        {usage.data && usage.data.categories.length > 0 && (
+          <Panel title="What uses the space">
+            <UsageBars usage={usage.data} />
+            {usage.data.devices.length > 1 && (
+              <p className="muted small">{usage.data.devices.map((x) => `${x.name}: ${x.files.toLocaleString()} files, ${formatBytes(x.bytes)}`).join(' · ')}</p>
+            )}
+            {usage.data.trashBytes > 0 && <p className="muted small">{formatBytes(usage.data.trashBytes)} of this is in the trash. Empty it in the Library to free the space now.</p>}
+          </Panel>
+        )}
+        </div>
       </div>
 
-      <Panel title={d?.isConfigured ? 'Change destination' : 'Select drive'} tag="STO-03">
+      {usage.data && usage.data.largest.length > 0 && (
+        <Panel title="Largest files">
+          <table className="hud-table">
+            <tbody>
+              {usage.data.largest.map((f) => (
+                <tr key={f.backupId}>
+                  <td className="wrap">{f.name}</td>
+                  <td className="muted">{f.deviceName}</td>
+                  <td className="num mono">{formatBytes(f.sizeBytes)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      )}
+
+      <Panel title={d?.isConfigured ? 'Change destination' : 'Select drive'}>
         {volumes.error && <Alert tone="danger" title="Drive scan failed">{volumes.error}</Alert>}
         <div className="volume-grid">
           {volumes.data?.map((v) => {
@@ -151,6 +181,8 @@ export function StoragePage({ onChanged }: { onChanged: () => void }) {
           </div>
         )}
       </Panel>
+
+      {d?.isConfigured && <FileHealthPanel />}
     </>
   )
 }

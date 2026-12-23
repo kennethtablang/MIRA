@@ -49,6 +49,9 @@ public sealed class MiraTestHost : IAsyncDisposable
     public HttpClient Admin { get; private set; } = null!;
     public int DevicePort { get; private set; }
 
+    /// <summary>Set before a restart to stand in for the desktop app.</summary>
+    public IDesktopShell? Shell { get; set; }
+
     public static async Task<MiraTestHost> StartAsync(int chunkSize = ChunkSize)
     {
         var root = Path.Combine(Path.GetTempPath(), "mira-tests", Guid.NewGuid().ToString("N"));
@@ -81,6 +84,21 @@ public sealed class MiraTestHost : IAsyncDisposable
 
     private async Task StartHostAsync()
     {
+        // Another test process can take the free port before this host does; then try another one.
+        for (var attempt = 1; ; attempt++)
+        {
+            await TryStartHostAsync();
+            if (Host.DeviceApi.Status.State == Mira.Server.Hosting.ServerState.Running || attempt == 5)
+            {
+                return;
+            }
+
+            await StopAsync();
+        }
+    }
+
+    private async Task TryStartHostAsync()
+    {
         DevicePort = GetFreePort();
         Host = new MiraHost(new MiraHostOptions
         {
@@ -89,6 +107,7 @@ public sealed class MiraTestHost : IAsyncDisposable
             DeviceApiListenAddress = IPAddress.Loopback,
             AdminPort = 0,
             EnableFileLogging = false,
+            Shell = Shell,
             ConfigureUploads = o =>
             {
                 o.ChunkSizeBytes = _chunkSize;

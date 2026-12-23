@@ -17,7 +17,11 @@ public sealed record FileQuery(
     int PageSize = 50,
     /// <summary>True: photos and videos only (the phone's gallery).</summary>
     bool? Media = null,
-    FileSort? Sort = null);
+    FileSort? Sort = null,
+    bool? Favorite = null,
+    Guid? AlbumId = null,
+    /// <summary>True: what is in the trash. Otherwise trashed files are left out.</summary>
+    bool? Trash = null);
 
 public enum FileSort
 {
@@ -47,7 +51,9 @@ public sealed record BackupItemDto(
     Guid DeviceId,
     string DeviceName,
     DateTime? OriginalCreatedAt,
-    DateTime UploadedAt);
+    DateTime UploadedAt,
+    bool IsFavorite,
+    DateTime? DeletedAt);
 
 public sealed record StoredFileDto(
     Guid FileId,
@@ -75,7 +81,7 @@ public sealed record HistoryItemDto(
     UploadOutcome Outcome,
     string? ErrorCode);
 
-public sealed record LibraryStatsDto(int FileCount, long TotalBytes, int BackupCount, int DeviceCount);
+public sealed record LibraryStatsDto(int FileCount, long TotalBytes, int BackupCount, int DeviceCount, int TrashCount);
 
 /// <summary>
 /// Browsing, search, download and history (SRS §3.7, §3.9). When <c>restrictToDevice</c> is set
@@ -102,6 +108,18 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
         if (query.Media == true)
         {
             q = q.Where(b => b.Category == FileCategory.Photo || b.Category == FileCategory.Video);
+        }
+
+        q = query.Trash == true ? q.Where(b => b.DeletedAt != null) : q.Where(b => b.DeletedAt == null);
+        if (query.Favorite == true)
+        {
+            q = q.Where(b => b.IsFavorite);
+        }
+
+        if (query.AlbumId is { } albumId)
+        {
+            // Restricting the backups to the caller's own is enough: an album only holds its owner's backups.
+            q = q.Where(b => db.AlbumItems.Any(i => i.AlbumId == albumId && i.BackupId == b.Id));
         }
 
         if (query.From is not null)
@@ -134,7 +152,7 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
             .Skip(page.Skip).Take(page.SafePageSize)
             .Select(b => new BackupItemDto(
                 b.Id, b.StoredFileId, b.OriginalName, b.StoredFile.SizeBytes, b.MimeType, b.Category,
-                b.DeviceId, b.Device.Name, b.OriginalCreatedAt, b.UploadedAt))
+                b.DeviceId, b.Device.Name, b.OriginalCreatedAt, b.UploadedAt, b.IsFavorite, b.DeletedAt))
             .ToListAsync(ct);
         return new PagedResult<BackupItemDto>(items, page.SafePage, page.SafePageSize, total);
     }
@@ -147,7 +165,7 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
             .OrderBy(b => b.UploadedAt)
             .Select(b => new BackupItemDto(
                 b.Id, b.StoredFileId, b.OriginalName, b.StoredFile.SizeBytes, b.MimeType, b.Category,
-                b.DeviceId, b.Device.Name, b.OriginalCreatedAt, b.UploadedAt))
+                b.DeviceId, b.Device.Name, b.OriginalCreatedAt, b.UploadedAt, b.IsFavorite, b.DeletedAt))
             .ToListAsync(ct);
 
         if (file is null || (restrictToDevice is not null && backups.Count == 0))
@@ -175,8 +193,7 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
         }
 
         var (file, destination) = await LocateAsync(fileId, restrictToDevice, ct);
-        var name = fileId.ToString("N");
-        var cached = Path.Combine(destination.ThumbnailsPath, name[..2], $"{name}-{size.ToString().ToLowerInvariant()}.jpg");
+        var cached = destination.GetThumbnailFile(fileId, size.ToString());
         try
         {
             return await File.ReadAllBytesAsync(cached, ct);
@@ -275,8 +292,9 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
     {
         var fileCount = await db.StoredFiles.CountAsync(ct);
         var totalBytes = fileCount == 0 ? 0 : await db.StoredFiles.SumAsync(f => f.SizeBytes, ct);
-        var backupCount = await db.DeviceBackups.CountAsync(ct);
+        var backupCount = await db.DeviceBackups.CountAsync(b => b.DeletedAt == null, ct);
+        var trashCount = await db.DeviceBackups.CountAsync(b => b.DeletedAt != null, ct);
         var deviceCount = await db.Devices.CountAsync(d => d.Status == DeviceStatus.Active, ct);
-        return new LibraryStatsDto(fileCount, totalBytes, backupCount, deviceCount);
+        return new LibraryStatsDto(fileCount, totalBytes, backupCount, deviceCount, trashCount);
     }
 }

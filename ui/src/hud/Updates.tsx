@@ -102,7 +102,7 @@ export function UpdatePanel({ update, onChanged }: Props) {
   const problem = error ?? update.error
 
   return (
-    <Panel title="Updates" tag="SYS-03">
+    <Panel title="Updates">
       <dl className="facts">
         <dt>Installed</dt>
         <dd className="mono">{update.currentVersion}</dd>

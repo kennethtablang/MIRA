@@ -63,6 +63,8 @@ internal static class AdminApiHost
 
         builder.Services.AddHostedService<StorageMonitorService>();
         builder.Services.AddHostedService<UploadMaintenanceService>();
+        builder.Services.AddHostedService<IntegrityBackgroundService>();
+        builder.Services.AddHostedService<AttentionMonitorService>();
 
         var app = builder.Build();
         app.UseHostFiltering();
@@ -90,6 +92,7 @@ internal static class AdminApiHost
             .RequireAuthorization(new AuthorizationPolicyBuilder(MiraAuth.AdminScheme).RequireAuthenticatedUser().Build());
         AdminEndpoints.Map(admin);
         LibraryEndpoints.Map(admin);
+        DesktopEndpoints.Map(admin);
 
         app.MapFallback("/api/{**path}", (HttpContext ctx) =>
             ProblemWriter.WriteAsync(ctx, StatusCodes.Status404NotFound, "NOT_FOUND", "Unknown API endpoint."));
