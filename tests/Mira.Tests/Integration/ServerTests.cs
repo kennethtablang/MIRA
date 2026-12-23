@@ -346,6 +346,7 @@ public sealed class ServerTests : IAsyncLifetime
             Assert.Equal(longest / 2, image.Width);
         }
 
+        await ReadProblemAsync(await phone.GetAsync($"{url}?size=7"), HttpStatusCode.BadRequest); // not a size: nothing is cached for it
         var cache = Directory.GetFiles(Path.Combine(_host.DestinationRoot, ".mira", "thumbnails"), "*", SearchOption.AllDirectories);
         Assert.Equal(2, cache.Length);
         Assert.Equal(await File.ReadAllBytesAsync(cache.Single(f => f.EndsWith("-grid.jpg"))), await phone.GetByteArrayAsync(url));

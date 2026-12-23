@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -30,20 +31,30 @@ public sealed class WindowsThumbnailRenderer(ILogger<WindowsThumbnailRenderer> l
 
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
+    /// <summary>Files whose render timed out and is still running. They aren't tried again until it ends.</summary>
+    private static readonly ConcurrentDictionary<string, bool> Stuck = new(StringComparer.OrdinalIgnoreCase);
+
     // Static: the admin and device hosts have separate containers, but share the computer.
     private static readonly SemaphoreSlim Gate = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
 
     public async Task<byte[]?> RenderJpegAsync(string path, int maxSide, CancellationToken ct)
     {
-        if (!Allowed.Contains(Path.GetExtension(path)))
+        if (!Allowed.Contains(Path.GetExtension(path)) || Stuck.ContainsKey(path))
         {
             return null;
         }
 
-        await Gate.WaitAsync(ct);
+        // A render can't be aborted, so its thread keeps the slot until it really ends, even after the caller gave up.
+        // That keeps the limit true when files make Windows hang; other callers then wait only for the timeout.
+        if (!await Gate.WaitAsync(Timeout, ct))
+        {
+            return null;
+        }
+
+        var started = false;
+        var result = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            var result = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
             var thread = new Thread(() =>
             {
                 try
@@ -56,6 +67,11 @@ public sealed class WindowsThumbnailRenderer(ILogger<WindowsThumbnailRenderer> l
                     logger.LogDebug("No thumbnail for {Path}: {Message}", path, ex.Message);
                     result.TrySetResult(null);
                 }
+                finally
+                {
+                    Stuck.TryRemove(path, out _);
+                    Gate.Release();
+                }
             })
             {
                 IsBackground = true,
@@ -63,16 +79,26 @@ public sealed class WindowsThumbnailRenderer(ILogger<WindowsThumbnailRenderer> l
             };
             thread.SetApartmentState(ApartmentState.STA); // shell thumbnail handlers expect a single-threaded apartment
             thread.Start();
+            started = true;
             return await result.Task.WaitAsync(Timeout, ct);
         }
         catch (TimeoutException)
         {
             logger.LogWarning("Windows took too long to make a thumbnail for {Path}", path);
+            Stuck[path] = true;
+            if (result.Task.IsCompleted)
+            {
+                Stuck.TryRemove(path, out _); // it ended at the last moment
+            }
+
             return null;
         }
         finally
         {
-            Gate.Release();
+            if (!started)
+            {
+                Gate.Release();
+            }
         }
     }
 

@@ -168,6 +168,12 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
     /// </summary>
     public async Task<byte[]> GetThumbnailAsync(Guid fileId, ThumbnailSize size, Guid? restrictToDevice, CancellationToken ct)
     {
+        // Query binding also accepts numbers, and each unknown one would add another cached copy to the drive.
+        if (!Enum.IsDefined(size))
+        {
+            throw MiraException.Validation("Unknown thumbnail size.");
+        }
+
         var (file, destination) = await LocateAsync(fileId, restrictToDevice, ct);
         var name = fileId.ToString("N");
         var cached = Path.Combine(destination.ThumbnailsPath, name[..2], $"{name}-{size.ToString().ToLowerInvariant()}.jpg");
