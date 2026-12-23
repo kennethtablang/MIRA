@@ -1,7 +1,7 @@
 ﻿import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { api } from '../api'
-import { errorMessage, formatAgo, formatDate, useData } from '../lib'
+import { countFiles, errorMessage, formatAgo, formatDate, useData } from '../lib'
 import type { Device, PairingCreated, PairingStatus, ServerStatus } from '../types'
 import { Alert, PageHeader, Panel, StatusTag } from '../hud/Hud'
 import { Radar } from '../hud/Radar'
@@ -10,6 +10,9 @@ export function DevicesPage({ status }: { status?: ServerStatus }) {
   const devices = useData(() => api.get<Device[]>('/devices'), 5000)
   const [pairing, setPairing] = useState<PairingCreated>()
   const [error, setError] = useState<string>()
+  const [moving, setMoving] = useState<Device>()
+  const [moved, setMoved] = useState<string>()
+  const active = devices.data?.filter((d) => d.status === 'Active') ?? []
   const running = status?.deviceApi.state === 'Running'
 
   async function startPairing() {
@@ -60,6 +63,7 @@ export function DevicesPage({ status }: { status?: ServerStatus }) {
         )}
 
       <Panel title="Paired phones">
+        {moved && <Alert tone="info" title="Backups moved">{moved}</Alert>}
         {devices.data?.length === 0 && <p className="empty">No devices paired yet.</p>}
         {devices.data && devices.data.length > 0 && (
           <table className="hud-table">
@@ -74,11 +78,20 @@ export function DevicesPage({ status }: { status?: ServerStatus }) {
             </thead>
             <tbody>
               {devices.data.map((d) => (
-                <DeviceRow key={d.id} device={d} onChanged={devices.refresh} />
+                <DeviceRow key={d.id} device={d} onChanged={devices.refresh}
+                  onMove={active.length > 0 ? () => { setMoved(undefined); setMoving(d) } : undefined} />
               ))}
             </tbody>
           </table>
         )}
+        {moving && (
+          <MoveBackups key={moving.id} from={moving} targets={active} onCancel={() => setMoving(undefined)}
+            onMoved={(message) => { setMoving(undefined); setMoved(message); void devices.refresh() }} />
+        )}
+        <p className="note">
+          New phone, or the app was reinstalled? Pair it, revoke the old entry, then choose <strong>Move backups</strong> on that entry. The phone then
+          sees its earlier files and albums.
+        </p>
       </Panel>
         </div>
       </div>
@@ -86,7 +99,7 @@ export function DevicesPage({ status }: { status?: ServerStatus }) {
   )
 }
 
-function DeviceRow({ device, onChanged }: { device: Device; onChanged: () => void }) {
+function DeviceRow({ device, onChanged, onMove }: { device: Device; onChanged: () => void; onMove?: () => void }) {
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -118,6 +131,9 @@ function DeviceRow({ device, onChanged }: { device: Device; onChanged: () => voi
       <td className="mono" title={formatDate(device.lastSeenAt)}>{formatAgo(device.lastSeenAt)}</td>
       <td className="row-actions">
         {error && <span className="error-text">{error}</span>}
+        {revoked && device.backupCount > 0 && onMove && (
+          <button className="btn btn-small" onClick={onMove}>Move backups</button>
+        )}
         {!revoked && !confirming && (
           <button className="btn btn-small" onClick={() => setConfirming(true)}>
             Revoke
@@ -135,6 +151,44 @@ function DeviceRow({ device, onChanged }: { device: Device; onChanged: () => voi
         )}
       </td>
     </tr>
+  )
+}
+
+function MoveBackups({ from, targets, onMoved, onCancel }: { from: Device; targets: Device[]; onMoved: (message: string) => void; onCancel: () => void }) {
+  const [target, setTarget] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const to = targets.find((t) => t.id === target)
+
+  async function move() {
+    if (!to) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      const { moved } = await api.post<{ moved: number }>(`/devices/${from.id}/move`, { toDeviceId: to.id })
+      onMoved(`${countFiles(moved)} from ${from.name} now belong to ${to.name}.`)
+    } catch (e) {
+      setError(errorMessage(e))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="confirm-panel">
+      <label className="field">
+        <span className="field-label">Move backups of {from.name} to</span>
+        <select value={target} onChange={(e) => setTarget(e.target.value)} disabled={busy}>
+          <option value="">Choose a phone…</option>
+          {targets.map((t) => <option key={t.id} value={t.id}>{`${t.name}, paired ${formatDate(t.registeredAt)}`}</option>)}
+        </select>
+      </label>
+      {to && <p className="muted">{to.name} will see all backups and albums of {from.name}. This can't be undone.</p>}
+      {error && <Alert tone="danger" title="Not moved">{error}</Alert>}
+      <div className="actions">
+        <button className="btn btn-primary" onClick={move} disabled={busy || !to}>{busy ? 'Moving…' : 'Move'}</button>
+        <button className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
+      </div>
+    </div>
   )
 }
 

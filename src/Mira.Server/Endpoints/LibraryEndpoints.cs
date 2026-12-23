@@ -33,6 +33,9 @@ internal static class LibraryEndpoints
         files.MapGet("/{fileId:guid}/thumbnail", async (Guid fileId, ThumbnailSize? size, ClaimsPrincipal user, LibraryService library, CancellationToken ct) =>
             TypedResults.Bytes(await library.GetThumbnailAsync(fileId, size ?? ThumbnailSize.Grid, user.DeviceRestriction(), ct), "image/jpeg"));
 
+        files.MapGet("/timeline", async ([AsParameters] FileQuery query, int? offsetMinutes, ClaimsPrincipal user, LibraryService library, CancellationToken ct) =>
+            TypedResults.Ok(await library.GetTimelineAsync(query, offsetMinutes ?? 0, user.DeviceRestriction(), ct)));
+
         files.MapGet("/memories", async (int? offsetMinutes, ClaimsPrincipal user, InsightsService insights, CancellationToken ct) =>
             TypedResults.Ok(await insights.GetMemoriesAsync(offsetMinutes ?? 0, user.DeviceRestriction(), ct)));
 

@@ -23,10 +23,13 @@ public static class DependencyInjection
         services.AddDbContext<MiraDbContext>(o => o.UseSqlite(connectionString));
         services.AddScoped<IMiraDbContext>(sp => sp.GetRequiredService<MiraDbContext>());
 
+        services.AddScoped<IDatabaseArchive, DatabaseArchive>();
+
         if (OperatingSystem.IsWindows())
         {
             services.TryAddSingleton<IVolumeProvider, WindowsVolumeProvider>();
             services.TryAddSingleton<IThumbnailRenderer, WindowsThumbnailRenderer>();
+            services.TryAddSingleton<IMediaDates, WindowsMediaDates>();
         }
 
         return services;

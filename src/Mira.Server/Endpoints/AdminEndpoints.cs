@@ -109,6 +109,9 @@ internal static class AdminEndpoints
             return TypedResults.NoContent();
         });
 
+        devices.MapPost("/{deviceId:guid}/move", async (Guid deviceId, MoveBackupsRequest request, DeviceService service) =>
+            TypedResults.Ok(await service.MoveBackupsAsync(deviceId, request.ToDeviceId, CancellationToken.None)));
+
         admin.MapGet("/stats", async (LibraryService library, CancellationToken ct) => TypedResults.Ok(await library.GetStatsAsync(ct)))
             .WithTags("Server");
     }

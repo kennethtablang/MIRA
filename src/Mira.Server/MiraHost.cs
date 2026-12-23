@@ -75,6 +75,7 @@ public sealed class MiraHost : IAsyncDisposable
             _runtime.Updates = new Updates.UpdateService(_options.Updates, paths.DataDirectory, loggerFactory.CreateLogger("Mira.Updates"));
 
             var admin = AdminApiHost.Build(_runtime);
+            await DatabaseArchive.ApplyStagedAsync(paths, _log, TimeSpan.FromSeconds(30), ct);
 
             // Migrate and reconcile before any request is accepted (FR-ADM-005, NFR-REL-002).
             await using (var scope = admin.Services.CreateAsyncScope())

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Mira.Application.Abstractions;
 using Mira.Application.Common;
 using Mira.Application.Storage;
+using Mira.Domain.Entities;
 using Mira.Domain.Enums;
 
 namespace Mira.Application.Library;
@@ -22,6 +23,9 @@ public sealed record FileQuery(
     Guid? AlbumId = null,
     /// <summary>True: what is in the trash. Otherwise trashed files are left out.</summary>
     bool? Trash = null);
+
+/// <summary>How many files were taken in one month.</summary>
+public sealed record TimelineMonth(int Year, int Month, int Count);
 
 public enum FileSort
 {
@@ -92,6 +96,37 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
     public async Task<PagedResult<BackupItemDto>> ListBackupsAsync(FileQuery query, Guid? restrictToDevice, CancellationToken ct)
     {
         var page = new PageRequest(query.Page, query.PageSize);
+        var q = Filter(query, restrictToDevice);
+        var total = await q.CountAsync(ct);
+        var ordered = query.Sort == FileSort.Taken
+            ? q.OrderByDescending(b => b.OriginalCreatedAt ?? b.UploadedAt)
+            : q.OrderByDescending(b => b.UploadedAt);
+        // The page is picked by id first. Otherwise every skipped row is looked up in the other tables too, which takes seconds deep in a large library.
+        var ids = await ordered.ThenBy(b => b.Id).Skip(page.Skip).Take(page.SafePageSize).Select(b => b.Id).ToListAsync(ct);
+        var found = await db.DeviceBackups.AsNoTracking().Where(b => ids.Contains(b.Id))
+            .Select(b => new BackupItemDto(
+                b.Id, b.StoredFileId, b.OriginalName, b.StoredFile.SizeBytes, b.MimeType, b.Category,
+                b.DeviceId, b.Device.Name, b.OriginalCreatedAt, b.UploadedAt, b.IsFavorite, b.DeletedAt))
+            .ToDictionaryAsync(b => b.BackupId, ct);
+        var items = ids.Where(found.ContainsKey).Select(id => found[id]).ToList(); // one may have been deleted in between
+        return new PagedResult<BackupItemDto>(items, page.SafePage, page.SafePageSize, total);
+    }
+
+    /// <summary>The months that have files matching the query, newest first, for jumping to a date.</summary>
+    /// <param name="offsetMinutes">The caller's distance from UTC, because months are local.</param>
+    public async Task<IReadOnlyList<TimelineMonth>> GetTimelineAsync(FileQuery query, int offsetMinutes, Guid? restrictToDevice, CancellationToken ct)
+    {
+        double offset = Math.Clamp(offsetMinutes, -14 * 60, 14 * 60);
+        return await Filter(query with { From = null, To = null }, restrictToDevice)
+            .Select(b => (b.OriginalCreatedAt ?? b.UploadedAt).AddMinutes(offset))
+            .GroupBy(d => new { d.Year, d.Month })
+            .OrderByDescending(g => g.Key.Year).ThenByDescending(g => g.Key.Month)
+            .Select(g => new TimelineMonth(g.Key.Year, g.Key.Month, g.Count()))
+            .ToListAsync(ct);
+    }
+
+    private IQueryable<DeviceBackup> Filter(FileQuery query, Guid? restrictToDevice)
+    {
         var q = db.DeviceBackups.AsNoTracking().AsQueryable();
 
         var deviceId = restrictToDevice ?? query.DeviceId;
@@ -144,17 +179,7 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
             q = q.Where(b => EF.Functions.Like(b.OriginalName, pattern, "\\"));
         }
 
-        var total = await q.CountAsync(ct);
-        var ordered = query.Sort == FileSort.Taken
-            ? q.OrderByDescending(b => b.OriginalCreatedAt ?? b.UploadedAt)
-            : q.OrderByDescending(b => b.UploadedAt);
-        var items = await ordered.ThenBy(b => b.Id)
-            .Skip(page.Skip).Take(page.SafePageSize)
-            .Select(b => new BackupItemDto(
-                b.Id, b.StoredFileId, b.OriginalName, b.StoredFile.SizeBytes, b.MimeType, b.Category,
-                b.DeviceId, b.Device.Name, b.OriginalCreatedAt, b.UploadedAt, b.IsFavorite, b.DeletedAt))
-            .ToListAsync(ct);
-        return new PagedResult<BackupItemDto>(items, page.SafePage, page.SafePageSize, total);
+        return q;
     }
 
     public async Task<StoredFileDto> GetFileAsync(Guid fileId, Guid? restrictToDevice, CancellationToken ct)

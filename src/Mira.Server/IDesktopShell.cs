@@ -16,7 +16,10 @@ public interface IDesktopShell
     void Notify(string title, string text);
 
     /// <summary>Lets the owner choose a folder. Null if they cancel.</summary>
-    Task<string?> PickFolderAsync();
+    Task<string?> PickFolderAsync(string title);
+
+    /// <summary>Closes MIRA and starts it again.</summary>
+    void Restart();
 
     /// <summary>Opens a file in its default app.</summary>
     void Open(string path);

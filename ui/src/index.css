@@ -399,7 +399,7 @@ input:focus { border-bottom-color: var(--c); box-shadow: 0 1px 0 0 var(--c), 0 6
 .field-label { font-family: var(--font-display); font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-2); }
 
 /* ---------- Radar ---------- */
-.devices-grid { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 18px; align-items: start; }
+.devices-grid { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 18px; align-items: start; }
 @media (max-width: 1150px) { .devices-grid { grid-template-columns: 1fr; } }
 .radar { position: relative; width: 100%; max-width: 380px; aspect-ratio: 1; margin: 0 auto; }
 .radar-sweep {
@@ -603,3 +603,7 @@ select:focus-visible { outline: 2px solid var(--c); outline-offset: 1px; }
 .viewer-actions { justify-content: center; flex-wrap: wrap; }
 .viewer-stage { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 0 12px; min-height: 0; }
 .checks { display: grid; gap: 12px; }
+
+/* Selects in a form show their whole text; in toolbars they stay small. */
+.field select { width: 100%; max-width: 560px; }
+.form-stack { display: grid; gap: 16px; margin: 14px 0; }

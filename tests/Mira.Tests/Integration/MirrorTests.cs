@@ -251,6 +251,201 @@ public sealed class MirrorTests : IAsyncLifetime
         Assert.Equal(File.ReadAllBytes(Assert.Single(Originals())), File.ReadAllBytes(Assert.Single(Copies())));
     }
 
+    private static string[] DatabaseCopies(string root) => Directory.GetFiles(Path.Combine(root, ".mira", "database"));
+
+    private async Task SaveDatabaseAsync()
+    {
+        await using var scope = _host.Host.AdminServices.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<MirrorService>().SaveDatabaseToMainDriveAsync(default);
+    }
+
+    private async Task<List<RecoveryPoint>> FindCopiesAsync() => await ReadAsync<List<RecoveryPoint>>(await _host.Admin.GetAsync("/api/v1/recovery"));
+
+    private Task<HttpResponseMessage> RestoreAsync(RecoveryPoint p) =>
+        _host.Admin.PostAsJsonAsync("/api/v1/recovery/restore", new RestoreRequest(p.VolumeIdentifier, p.Folder, p.Name), Json);
+
+    [Fact]
+    public async Task A_new_pc_restores_the_library_from_the_drive_and_the_new_pairing_gets_the_files()
+    {
+        var shell = new CollectionTests.FakeShell(_host.Root);
+        _host.Shell = shell;
+        await _host.RestartAsync();
+        var (phone, device) = await _host.PairDeviceAsync();
+        var content = RandomBytes(5000);
+        var a = await UploadAsync(phone, "a.jpg", content);
+        var album = await ReadAsync<AlbumDto>(await phone.PostAsJsonAsync("/api/v1/albums", new AlbumNameRequest("Trip"), Json));
+        await EnsureSuccess(await phone.PostAsJsonAsync($"/api/v1/albums/{album.Id}/items", new AlbumItemsRequest([a.BackupId]), Json));
+        await SaveDatabaseAsync();
+        var original = Assert.Single(DatabaseCopies(_host.DestinationRoot));
+        Assert.Empty(await FindCopiesAsync()); // this library is in use
+        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync("/api/v1/recovery")).StatusCode);
+
+        // The PC is lost: a new, empty MIRA. Using the old folder and saving must not cost the old copies.
+        await _host.StopAsync();
+        foreach (var file in Directory.GetFiles(_host.DataDirectory, "mira.db*"))
+        {
+            File.Delete(file);
+        }
+
+        await _host.StartAgainAsync();
+        await _host.ConfigureDestinationAsync();
+        await SaveDatabaseAsync();
+        Assert.Equal(original, Assert.Single(DatabaseCopies(_host.DestinationRoot)));
+
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(original)!, "mira-20200101.db"), "not a database");
+        var point = Assert.Single(await FindCopiesAsync());
+        Assert.Equal((1, 1, "MIRA"), (point.Files, point.Devices, point.Folder));
+        await ReadProblemAsync(await RestoreAsync(point with { Folder = @"..\MIRA" }), HttpStatusCode.NotFound);
+        await ReadProblemAsync(await RestoreAsync(point with { Name = "mira-20200101.db" }), HttpStatusCode.BadRequest);
+        Assert.DoesNotContain("restart", shell.Opened);
+        await EnsureSuccess(await RestoreAsync(point));
+        Assert.Contains("restart", shell.Opened);
+        await _host.RestartAsync();
+        Assert.Single(Directory.GetFiles(_host.DataDirectory, "mira-replaced-*.db"));
+        Assert.Equal("a.jpg", Assert.Single((await ReadAsync<PagedResult<BackupItemDto>>(await _host.Admin.GetAsync("/api/v1/files"))).Items).Name);
+
+        // The old sign-in is not valid any more; the phone is paired again and gets its files.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _host.CreateDeviceClient(device.Token).GetAsync("/api/v1/files")).StatusCode);
+        var (again, paired) = await _host.PairDeviceAsync();
+        Assert.Equal(1, (await MoveAsync(device.DeviceId, paired.DeviceId)).Moved);
+        Assert.Equal(content, await again.GetByteArrayAsync($"/api/v1/files/{a.FileId}/download"));
+        Assert.Equal(1, Assert.Single(await ReadAsync<List<AlbumDto>>(await again.GetAsync("/api/v1/albums"))).Count);
+    }
+
+    [Fact]
+    public async Task A_restore_waits_until_the_previous_process_has_closed_the_database()
+    {
+        await _host.StopAsync();
+        var paths = new Mira.Application.Abstractions.MiraPaths(_host.DataDirectory);
+        var staged = paths.DatabasePath + ".restore";
+        var log = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+        File.WriteAllText(staged, "restored");
+        var held = new FileStream(paths.DatabasePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var before = held.Length;
+        await Mira.Infrastructure.Persistence.DatabaseArchive.ApplyStagedAsync(paths, log, TimeSpan.Zero, default);
+        Assert.True(File.Exists(staged)); // still in use: nothing changed
+        Assert.Equal(before, new FileInfo(paths.DatabasePath).Length);
+
+        var apply = Mira.Infrastructure.Persistence.DatabaseArchive.ApplyStagedAsync(paths, log, TimeSpan.FromSeconds(30), default);
+        await Task.Delay(500);
+        Assert.False(apply.IsCompleted);
+        held.Dispose();
+        await apply;
+        Assert.Equal("restored", File.ReadAllText(paths.DatabasePath));
+        Assert.False(File.Exists(staged));
+        Assert.Equal(before, new FileInfo(Assert.Single(Directory.GetFiles(_host.DataDirectory, "mira-replaced-*.db"))).Length);
+        foreach (var file in Directory.GetFiles(_host.DataDirectory, "mira*.db"))
+        {
+            File.Delete(file);
+        }
+
+        await _host.StartAgainAsync();
+    }
+
+    [Fact]
+    public async Task A_delayed_restore_never_replaces_a_library_that_has_files_by_now()
+    {
+        var (phone, _) = await _host.PairDeviceAsync();
+        await UploadAsync(phone, "new.jpg", RandomBytes(500)); // backed up after the restore could not be put in place
+        await _host.StopAsync();
+        var staged = new Mira.Application.Abstractions.MiraPaths(_host.DataDirectory).DatabasePath + ".restore";
+        File.WriteAllText(staged, "an older library");
+
+        await _host.StartAgainAsync();
+        Assert.Equal("new.jpg", Assert.Single((await ReadAsync<PagedResult<BackupItemDto>>(await _host.Admin.GetAsync("/api/v1/files"))).Items).Name);
+        Assert.False(File.Exists(staged));
+        Assert.Empty(Directory.GetFiles(_host.DataDirectory, "mira-replaced-*.db"));
+    }
+
+    private async Task<Mira.Application.Devices.MovedDto> MoveAsync(Guid from, Guid to) => await ReadAsync<Mira.Application.Devices.MovedDto>(
+        await _host.Admin.PostAsJsonAsync($"/api/v1/devices/{from}/move", new Mira.Application.Devices.MoveBackupsRequest(to), Json));
+
+    [Fact]
+    public async Task Moving_backups_merges_shared_files_and_restarts_the_time_of_old_trash()
+    {
+        var (oldPhone, oldDevice) = await _host.PairDeviceAsync("Old");
+        var (newPhone, newDevice) = await _host.PairDeviceAsync("New");
+        var shared = RandomBytes(900);
+        var both = await UploadAsync(oldPhone, "both.jpg", shared);
+        var trashed = await UploadAsync(oldPhone, "trashed.jpg", RandomBytes(800));
+        await UploadAsync(oldPhone, "only-old.jpg", RandomBytes(700));
+        var newer = await UploadAsync(newPhone, "both.jpg", shared);
+        var album = await ReadAsync<AlbumDto>(await oldPhone.PostAsJsonAsync("/api/v1/albums", new AlbumNameRequest("Trip"), Json));
+        await EnsureSuccess(await oldPhone.PostAsJsonAsync($"/api/v1/albums/{album.Id}/items", new AlbumItemsRequest([both.BackupId]), Json));
+        await EnsureSuccess(await oldPhone.PostAsJsonAsync("/api/v1/files/actions", new FileActionRequest([both.BackupId], FileAction.Favorite), Json));
+        await EnsureSuccess(await oldPhone.PostAsJsonAsync("/api/v1/files/actions", new FileActionRequest([trashed.BackupId], FileAction.Trash), Json));
+        await EnsureSuccess(await newPhone.PostAsJsonAsync("/api/v1/files/actions", new FileActionRequest([newer.BackupId], FileAction.Trash), Json));
+        await using (var db = _host.OpenDatabase())
+        {
+            var longAgo = DateTime.UtcNow.AddDays(-90);
+            await db.DeviceBackups.Where(b => b.DeletedAt != null).ExecuteUpdateAsync(s => s.SetProperty(b => b.DeletedAt, longAgo));
+        }
+
+        var move = new Mira.Application.Devices.MoveBackupsRequest(newDevice.DeviceId);
+        await ReadProblemAsync(await _host.Admin.PostAsJsonAsync($"/api/v1/devices/{oldDevice.DeviceId}/move", move, Json), HttpStatusCode.BadRequest); // still paired
+        Assert.Equal(HttpStatusCode.NotFound, (await newPhone.PostAsJsonAsync($"/api/v1/devices/{oldDevice.DeviceId}/move", move, Json)).StatusCode);
+        await EnsureSuccess(await _host.Admin.DeleteAsync($"/api/v1/devices/{oldDevice.DeviceId}"));
+        Assert.Equal(3, (await MoveAsync(oldDevice.DeviceId, newDevice.DeviceId)).Moved);
+
+        var files = (await ReadAsync<PagedResult<BackupItemDto>>(await newPhone.GetAsync("/api/v1/files"))).Items;
+        Assert.Equal(["both.jpg", "only-old.jpg"], files.Select(f => f.Name).Order());
+        Assert.Equal((newer.BackupId, true), files.Where(f => f.Name == "both.jpg").Select(f => (f.BackupId, f.IsFavorite)).Single());
+        Assert.Equal(1, Assert.Single(await ReadAsync<List<AlbumDto>>(await newPhone.GetAsync("/api/v1/albums"))).Count);
+        await using (var scope = _host.Host.AdminServices.CreateAsyncScope())
+        {
+            Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<CollectionService>().PurgeExpiredAsync(default));
+        }
+
+        Assert.Equal(3, Originals().Length);
+    }
+
+    [Fact]
+    public async Task A_copy_changed_by_something_else_or_from_a_newer_version_is_not_offered()
+    {
+        var (phone, _) = await _host.PairDeviceAsync();
+        await UploadAsync(phone, "a.jpg", RandomBytes(500));
+        await SaveDatabaseAsync();
+        var copy = Assert.Single(DatabaseCopies(_host.DestinationRoot));
+        await using var scope = _host.Host.AdminServices.CreateAsyncScope();
+        var archive = scope.ServiceProvider.GetRequiredService<Mira.Application.Abstractions.IDatabaseArchive>();
+        Assert.Equal(1, (await archive.InspectAsync(copy, true, default))!.Files);
+        foreach (var change in new[] { "CREATE TRIGGER t AFTER UPDATE ON Devices BEGIN DELETE FROM Devices; END", "INSERT INTO __EFMigrationsHistory VALUES ('99991231000000_Future', '99')" })
+        {
+            var changed = Path.Combine(_host.Root, Guid.NewGuid() + ".db");
+            File.Copy(copy, changed);
+            await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={changed};Pooling=false"))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = change;
+                await command.ExecuteNonQueryAsync();
+            }
+
+            Assert.Null(await archive.InspectAsync(changed, true, default));
+        }
+    }
+
+    [Fact]
+    public async Task Only_the_last_seven_database_copies_are_kept()
+    {
+        var (phone, _) = await _host.PairDeviceAsync();
+        await UploadAsync(phone, "a.jpg", RandomBytes(500));
+        await SaveDatabaseAsync();
+        var today = Assert.Single(DatabaseCopies(_host.DestinationRoot));
+        var owner = Path.GetFileNameWithoutExtension(today)[^8..];
+        for (var day = 1; day <= 9; day++)
+        {
+            File.Copy(today, Path.Combine(Path.GetDirectoryName(today)!, $"mira-2020010{day}-{owner}.db"));
+        }
+
+        var other = Path.Combine(Path.GetDirectoryName(today)!, "mira-20190101-00000000.db");
+        File.Copy(today, other);
+        File.Delete(today);
+        await SaveDatabaseAsync();
+        Assert.Equal(8, DatabaseCopies(_host.DestinationRoot).Length);
+        Assert.True(File.Exists(today) && File.Exists(other));
+    }
+
     [Fact]
     public async Task The_saved_database_can_replace_a_lost_one()
     {
@@ -259,11 +454,7 @@ public sealed class MirrorTests : IAsyncLifetime
         await EnsureSuccess(await phone.PostAsJsonAsync("/api/v1/albums", new AlbumNameRequest("Trip"), Json));
         await SetUpAsync();
         await RunAsync();
-        await using (var scope = _host.Host.AdminServices.CreateAsyncScope())
-        {
-            await scope.ServiceProvider.GetRequiredService<MirrorService>().SaveDatabaseToMainDriveAsync(default);
-        }
-
+        await SaveDatabaseAsync();
         Assert.Single(Directory.GetFiles(Path.Combine(_host.DestinationRoot, ".mira", "database")));
         var saved = Assert.Single(Directory.GetFiles(Path.Combine(SecondRoot, ".mira", "database")));
 

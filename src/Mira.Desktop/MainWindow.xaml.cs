@@ -43,6 +43,11 @@ public partial class MainWindow : Window
         _tray = new TrayIcon(ShowFromTray, Exit);
         Closed += (_, _) => _tray.Dispose();
         shell.NotificationRequested += (title, text) => Dispatcher.InvokeAsync(() => _tray.Tell(title, text));
+        shell.RestartRequested += () => Dispatcher.InvokeAsync(() =>
+        {
+            RestartAfterExit = true;
+            Exit();
+        });
         IsVisibleChanged += (_, _) => OnVisibilityChanged();
         Closing += OnClosing;
         StateChanged += (_, _) => OnWindowStateChanged();
@@ -52,6 +57,9 @@ public partial class MainWindow : Window
 
     /// <summary>Set when closing must really end MIRA, even if it normally keeps running in the background.</summary>
     public bool ExitOnClose { get; set; }
+
+    /// <summary>Closing continues with a new start, for example to open a restored database.</summary>
+    public bool RestartAfterExit { get; private set; }
 
     // ---------- Background ----------
 
@@ -405,7 +413,9 @@ public partial class MainWindow : Window
 
         _stopping = true;
         WebView.Visibility = Visibility.Collapsed;
-        ShowOverlay(_updating ? "Updating…" : "Stopping…", _updating
+        ShowOverlay(_updating ? "Updating…" : RestartAfterExit ? "Restarting…" : "Stopping…", RestartAfterExit
+            ? "MIRA is closing and will open again by itself."
+            : _updating
             ? "MIRA is closing to install the new version and will open again by itself. Phones continue their backups afterwards."
             : "Finishing in-progress work and shutting down the server. Phones will keep their pending backups until MIRA runs again.");
         try

@@ -62,6 +62,8 @@ Devices only ever see their own backups.
 
 * `GET /api/v1/files?media=true&sort=Taken&page=&pageSize=&search=&category=`: `media=true` keeps photos and videos;
   `sort=Taken` orders by the date taken instead of the backup date.
+* `GET /api/v1/files/timeline?offsetMinutes=`: the number of files per local month for the same filters. `from` and `to` on `/files`
+  then list one period.
 * `GET /api/v1/files/{id}/thumbnail?size=Grid|Preview`: an upright JPEG, at most 512 or 2048 px on its longest side. The images
   come from the Windows shell, for known photo, video and PDF types only (never shortcuts, which the shell would follow).
   HEIC and HEVC need Microsoft's extensions from the Store. Otherwise the answer is 404 `THUMBNAIL_UNAVAILABLE`.
@@ -76,6 +78,13 @@ Devices only ever see their own backups.
   Deleting sooner is only possible on the PC. When a phone has 20 or more trashed files, or is revoked, nothing of it is
   deleted until the owner empties the trash on the PC, so a lost phone can't wipe its backups by trashing and waiting. A file that another phone also backed
   up is kept until nobody uses it. Backing a file up again takes it out of the trash.
+
+## Adding files from the PC
+
+`ImportService` (Library › Add files from this PC) adds a folder on the PC to a phone's library, optionally to an album. It uses the
+upload path, so files are verified, stored once and safe against a crash. Hidden files, links and MIRA's own folders are skipped,
+and so is what the phone already has, in the trash or not. The date is the one the photo was taken according to Windows
+(EXIF or the video's own date), otherwise the file's modified date.
 
 ## File health
 
@@ -95,9 +104,17 @@ copy about once a month.
 * Files deleted for good in MIRA are deleted there on the next run (`MirrorDeletions`). Files MIRA didn't put there are never touched.
 * If the main drive is lost, **Use this drive instead** makes the second drive the main one. No file is moved.
 
-Both drives also get a daily copy of the database in `.mira\database` (the last 7 days that MIRA ran). To restore one after losing
-the PC, close MIRA, delete `Data\mira.db-wal` and `Data\mira.db-shm`, and put the copy in place as `Data\mira.db`. The server
-certificate isn't included, so the phones then have to be paired again.
+Both drives also get a daily copy of the database in `.mira\database` (the last 7 days that MIRA ran). Copies of an earlier
+installation on the same drive are never replaced or removed.
+
+## Recovery
+
+* **New PC:** while MIRA has no files, `RecoveryService` looks for those database copies in the top-level folders of all connected
+  drives and offers to restore one (Overview and Storage). It is checked, staged as `Data\mira.db.restore` and put in place at
+  the next start; the replaced database is kept as `Data\mira-replaced-*.db`. All phones are signed out in it, because a phone may
+  have been revoked after the copy was made. The server certificate isn't in the copy, so they need to be paired again anyway.
+* **New phone or reinstalled app:** it is a new device and sees no old files. **Devices › Move backups** gives it the files and
+  albums of a revoked phone. Moved trash gets its full 30 days again.
 
 Before a new version changes the database format, a copy is saved as `Data\mira-before-<migration>.db`.
 
@@ -125,7 +142,7 @@ falls back to another drive (BR-004).
 ## Develop
 
 ```powershell
-dotnet test                                   # 96 tests, including end-to-end upload and crash recovery
+dotnet test                                   # 106 tests, including end-to-end upload and crash recovery
 dotnet run --project src/Mira.Desktop         # Debug: Data\ next to the exe, Swagger on both hosts at /swagger
 ```
 

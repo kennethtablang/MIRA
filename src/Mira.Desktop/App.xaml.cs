@@ -11,6 +11,7 @@ namespace Mira.Desktop;
 public partial class App : System.Windows.Application
 {
     private FileStream? _instanceLock;
+    private MainWindow? _window;
     private MiraHost? _host;
     private EventWaitHandle? _showRequest;
 
@@ -59,7 +60,7 @@ public partial class App : System.Windows.Application
         var shell = new DesktopShell(launch);
         _host = new MiraHost(launch.ToHostOptions(shell));
         var window = new MainWindow(_host, launch, shell);
-        MainWindow = window;
+        MainWindow = _window = window;
         SessionEnding += (_, _) => window.ExitOnClose = true;
         _showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, ShowRequestName(launch.DataDirectory));
         ThreadPool.RegisterWaitForSingleObject(_showRequest, (_, _) => Dispatcher.InvokeAsync(window.ShowFromTray), null, Timeout.Infinite, executeOnlyOnce: false);
@@ -90,6 +91,11 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         _instanceLock?.Dispose();
+        if (_window is { RestartAfterExit: true } && Environment.ProcessPath is { } exe)
+        {
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
+        }
+
         base.OnExit(e);
     }
 

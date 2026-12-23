@@ -84,11 +84,16 @@ internal sealed class DesktopShell : IDesktopShell
         }
     }
 
-    public Task<string?> PickFolderAsync() => System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+    public Task<string?> PickFolderAsync(string title) => System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
     {
-        var dialog = new OpenFolderDialog { Title = "Copy files to" };
+        var dialog = new OpenFolderDialog { Title = title };
         return dialog.ShowDialog(System.Windows.Application.Current.MainWindow) == true ? dialog.FolderName : null;
     }).Task;
+
+    /// <summary>Raised on a background thread.</summary>
+    public event Action? RestartRequested;
+
+    public void Restart() => RestartRequested?.Invoke();
 
     public void Open(string path)
     {

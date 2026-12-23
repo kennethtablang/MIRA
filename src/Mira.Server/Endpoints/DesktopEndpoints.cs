@@ -47,7 +47,7 @@ internal static class DesktopEndpoints
 
         files.MapPost("/export", async (BackupIdsRequest request, ExportService export, MiraRuntime runtime, CancellationToken ct) =>
         {
-            var folder = await Shell(runtime).PickFolderAsync();
+            var folder = await Shell(runtime).PickFolderAsync("Copy files to");
             return folder is null ? Results.NoContent() : Results.Ok(await export.CopyAsync(request.BackupIds, folder, ct));
         });
 
@@ -133,6 +133,58 @@ internal static class DesktopEndpoints
             return TypedResults.NoContent();
         });
         mirror.MapPost("/take-over", async (MirrorService service) => TypedResults.Ok(await service.TakeOverAsync(CancellationToken.None)));
+
+        var import = admin.MapGroup("/import").WithTags("Import");
+        import.MapGet(string.Empty, (ImportState state) => TypedResults.Ok(state.Snapshot()));
+        import.MapPost("/pick", async (ImportService service, ImportState state, MiraRuntime runtime, CancellationToken ct) =>
+        {
+            // The folder always comes from the Windows dialog, never from the request.
+            var folder = await Shell(runtime).PickFolderAsync("Add files from this folder");
+            return TypedResults.Ok(folder is null ? state.Snapshot() : await Task.Run(() => service.Pick(folder, ct), ct));
+        });
+        import.MapPost("/start", async (ImportRequest request, IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, CancellationToken ct) =>
+        {
+            var scope = scopes.CreateAsyncScope();
+            Func<Task> work;
+            try
+            {
+                work = await scope.ServiceProvider.GetRequiredService<ImportService>().PrepareAsync(request, ct, lifetime.ApplicationStopping);
+            }
+            catch
+            {
+                await scope.DisposeAsync();
+                throw;
+            }
+
+            _ = Task.Run(async () =>
+            {
+                await using (scope)
+                {
+                    await work();
+                }
+            });
+            return TypedResults.Accepted((string?)null);
+        });
+        import.MapPost("/stop", (ImportState state) =>
+        {
+            state.Stop();
+            return TypedResults.NoContent();
+        });
+        import.MapDelete(string.Empty, (ImportService service) =>
+        {
+            service.Forget();
+            return TypedResults.NoContent();
+        });
+
+        var recovery = admin.MapGroup("/recovery").WithTags("Recovery");
+        recovery.MapGet(string.Empty, async (RecoveryService service, CancellationToken ct) => TypedResults.Ok(await service.FindAsync(ct)));
+        recovery.MapPost("/restore", async (RestoreRequest request, RecoveryService service, MiraRuntime runtime, CancellationToken ct) =>
+        {
+            var shell = Shell(runtime);
+            await service.StageAsync(request, ct);
+            shell.Restart();
+            return TypedResults.Accepted((string?)null);
+        });
 
         var desktop = admin.MapGroup("/desktop").WithTags("Desktop");
         desktop.MapGet("/settings", (MiraRuntime runtime) => TypedResults.Ok(Shell(runtime).Settings));

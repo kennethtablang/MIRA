@@ -466,8 +466,16 @@ public sealed class MirrorService(
     {
         try
         {
+            if (!await db.StoredFiles.AnyAsync(ct))
+            {
+                return; // nothing worth restoring
+            }
+
+            // The name says which installation saved it, so that a new MIRA on this drive never replaces or removes the
+            // copies of the one before it.
             var folder = Path.Combine(destination.RootPath, ".mira", "database");
-            var file = Path.Combine(folder, $"mira-{Now:yyyyMMdd}.db");
+            var owner = (await GetDatabaseIdAsync(ct)).ToString("N")[..8];
+            var file = Path.Combine(folder, $"mira-{Now:yyyyMMdd}-{owner}.db");
             if (File.Exists(file) && !force)
             {
                 return;
@@ -478,7 +486,7 @@ public sealed class MirrorService(
             File.Delete(temp);
             await db.CopyDatabaseAsync(temp, ct);
             File.Move(temp, file, overwrite: true);
-            foreach (var old in Directory.GetFiles(folder, "mira-????????.db").OrderDescending(StringComparer.OrdinalIgnoreCase).Skip(DatabaseCopies))
+            foreach (var old in Directory.GetFiles(folder, $"mira-????????-{owner}.db").OrderDescending(StringComparer.OrdinalIgnoreCase).Skip(DatabaseCopies))
             {
                 TryDelete(old);
             }
@@ -487,6 +495,20 @@ public sealed class MirrorService(
         {
             logger.LogWarning("Could not save a copy of the database to {Root}: {Message}", destination.RootPath, ex.Message);
         }
+    }
+
+    private async Task<Guid> GetDatabaseIdAsync(CancellationToken ct)
+    {
+        const string key = "database.id";
+        if (await db.ServerSettings.AsNoTracking().Where(s => s.Key == key).Select(s => s.Value).FirstOrDefaultAsync(ct) is { } value)
+        {
+            return Guid.Parse(value);
+        }
+
+        var id = Guid.NewGuid();
+        db.ServerSettings.Add(new ServerSetting { Key = key, Value = id.ToString(), UpdatedAt = Now });
+        await db.SaveChangesAsync(ct);
+        return id;
     }
 
     private async Task ForgetCopiesAsync(CancellationToken ct)

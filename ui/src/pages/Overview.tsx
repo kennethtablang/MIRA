@@ -5,6 +5,7 @@ import { formatAgo, formatBytes, storageLabel, useData } from '../lib'
 import type { AttentionItem, BackupItem, Device, HistoryItem, Paged, ServerStatus, Stats, Usage } from '../types'
 import { Alert, Meter, Panel, StatusTag } from '../hud/Hud'
 import type { View } from './Library'
+import { RecoveryPanel } from '../hud/Recovery'
 import { ServerCore } from '../hud/ServerCore'
 import { TelemetryLog } from '../hud/TelemetryLog'
 import { Thumb } from '../hud/Thumb'
@@ -59,6 +60,8 @@ export function Overview({ status, statusError, onNavigate, onOpenPhoto }: { sta
           {verdict.action && <div className="actions">{verdict.action}</div>}
         </div>
       </section>
+
+      {stats.data?.fileCount === 0 && <RecoveryPanel />}
 
       {problems.length > 0 && (
         <div className="alerts">

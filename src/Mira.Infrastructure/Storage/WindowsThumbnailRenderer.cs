@@ -29,6 +29,9 @@ public sealed class WindowsThumbnailRenderer(ILogger<WindowsThumbnailRenderer> l
         ".pdf",
     };
 
+    /// <summary>A photo or video of a type that is safe to hand to the shell.</summary>
+    internal static bool IsMedia(string path) => Allowed.Contains(Path.GetExtension(path)) && !path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
     /// <summary>Files whose render timed out and is still running. They aren't tried again until it ends.</summary>

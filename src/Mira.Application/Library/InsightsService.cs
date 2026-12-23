@@ -48,7 +48,10 @@ public sealed class InsightsService(IMiraDbContext db, StorageState storage, Tim
         var perDevice = await db.DeviceBackups.Where(b => b.DeletedAt == null).GroupBy(b => b.DeviceId)
             .Select(g => new { g.Key, Files = g.Count(), Bytes = g.Sum(b => b.StoredFile.SizeBytes) }).ToListAsync(ct);
         var names = await db.Devices.ToDictionaryAsync(d => d.Id, d => d.Name, ct);
-        var largest = await db.DeviceBackups.AsNoTracking().Where(b => b.DeletedAt == null)
+        // Through the index on size, so that it can stop after a few files.
+        var largestFiles = await db.StoredFiles.Where(f => db.DeviceBackups.Any(b => b.StoredFileId == f.Id && b.DeletedAt == null))
+            .OrderByDescending(f => f.SizeBytes).ThenByDescending(f => f.Id).Take(8).Select(f => f.Id).ToListAsync(ct);
+        var largest = await db.DeviceBackups.AsNoTracking().Where(b => b.DeletedAt == null && largestFiles.Contains(b.StoredFileId))
             .OrderByDescending(b => b.StoredFile.SizeBytes).ThenBy(b => b.Id).Take(8)
             .Select(b => new LargeFile(b.StoredFileId, b.Id, b.OriginalName, b.Device.Name, b.Category, b.StoredFile.SizeBytes)).ToListAsync(ct);
         var trash = await db.DeviceBackups.Where(b => b.DeletedAt != null).SumAsync(b => (long?)b.StoredFile.SizeBytes, ct) ?? 0;

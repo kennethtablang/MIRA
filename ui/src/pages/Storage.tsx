@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import { UsageBars } from '../hud/UsageBars'
 import { SecondCopyPanel } from '../hud/SecondCopy'
+import { RecoveryPanel } from '../hud/Recovery'
 import { FileHealthPanel } from '../hud/FileHealth'
 import { errorMessage, formatBytes, storageLabel, useData } from '../lib'
 import type { Destination, Mirror, Volume, Usage } from '../types'
@@ -48,6 +49,8 @@ export function StoragePage({ onChanged }: { onChanged: () => void }) {
           {st.message} Uploads are paused until the drive is back.
         </Alert>
       )}
+
+      {usage.data?.categories.length === 0 && <RecoveryPanel />}
 
       <div className="storage-grid">
         <Panel title="Capacity" tone={tone === 'success' ? 'default' : tone}>

@@ -249,13 +249,14 @@ public sealed class CollectionTests : IAsyncLifetime
         Assert.NotNull(health.Run.Message);
     }
 
-    private sealed class FakeShell(string folder) : IDesktopShell
+    internal sealed class FakeShell(string folder) : IDesktopShell
     {
         public List<string> Opened { get; } = [];
         public DesktopSettings Settings { get; private set; } = new(true, false);
         public DesktopSettings Save(DesktopSettings settings) => Settings = settings;
         public void Notify(string title, string text) { }
-        public Task<string?> PickFolderAsync() => Task.FromResult<string?>(folder);
+        public Task<string?> PickFolderAsync(string title) => Task.FromResult<string?>(folder);
+        public void Restart() => Opened.Add("restart");
         public void Open(string path) => Opened.Add(path);
         public void Reveal(string path) => Opened.Add("reveal:" + path);
     }
@@ -380,6 +381,28 @@ public sealed class CollectionTests : IAsyncLifetime
         var insights = new InsightsService(db, new Mira.Application.Storage.StorageState(), TimeProvider.System);
         Assert.DoesNotContain(await insights.GetAttentionAsync(DateTime.UtcNow.AddMinutes(-5), default), a => a.Key.StartsWith("silent"));
         Assert.Contains(await insights.GetAttentionAsync(DateTime.UtcNow.AddHours(-3), default), a => a.Key.StartsWith("silent") && a.Text.Contains("9 days"));
+    }
+
+    [Fact]
+    public async Task The_timeline_counts_local_months_and_only_the_callers_files()
+    {
+        var (phone, device) = await _host.PairDeviceAsync();
+        var (other, _) = await _host.PairDeviceAsync("Other");
+        var late = new DateTimeOffset(2011, 7, 31, 20, 0, 0, TimeSpan.Zero); // already August 1 in Manila (UTC+8)
+        await UploadAsync(phone, "a.jpg", RandomBytes(100), late);
+        await UploadAsync(phone, "b.jpg", RandomBytes(100), new DateTimeOffset(2011, 7, 2, 0, 0, 0, TimeSpan.Zero));
+        await UploadAsync(phone, "c.txt", RandomBytes(100), new DateTimeOffset(2010, 1, 2, 0, 0, 0, TimeSpan.Zero));
+        await UploadAsync(other, "d.jpg", RandomBytes(100), late);
+
+        async Task<string> Timeline(HttpClient client, string query) => string.Join(" ",
+            (await ReadAsync<List<TimelineMonth>>(await client.GetAsync("/api/v1/files/timeline?" + query))).Select(m => $"{m.Year}-{m.Month}:{m.Count}"));
+        Assert.Equal("2011-7:2 2010-1:1", await Timeline(phone, ""));
+        Assert.Equal("2011-8:1 2011-7:1", await Timeline(phone, "offsetMinutes=480&media=true"));
+        Assert.Equal("2011-8:2 2011-7:1 2010-1:1", await Timeline(_host.Admin, "offsetMinutes=480"));
+        Assert.Equal("2011-8:1 2011-7:1 2010-1:1", await Timeline(_host.Admin, $"offsetMinutes=480&deviceId={device.DeviceId}"));
+
+        var august = await ListAsync(phone, "?from=2011-07-31T16:00:00.000Z&to=2011-08-31T16:00:00.000Z");
+        Assert.Equal("a.jpg", Assert.Single(august).Name);
     }
 
     [Fact]

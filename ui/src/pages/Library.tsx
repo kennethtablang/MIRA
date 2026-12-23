@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { errorMessage, formatBytes, formatDate, useData } from '../lib'
-import type { Album, BackupItem, Device, ExportResult, Paged } from '../types'
+import type { Album, BackupItem, Device, ExportResult, Paged, TimelineMonth } from '../types'
 import { Alert, PageHeader, Panel } from '../hud/Hud'
+import { ImportPanel } from '../hud/ImportPanel'
 import { Thumb } from '../hud/Thumb'
 
 export type View = 'media' | 'documents' | 'all' | 'favorites' | 'memories' | 'trash'
@@ -44,6 +45,28 @@ function groupByDay(items: BackupItem[], byDay: boolean): { title?: string; item
   return groups
 }
 
+// A period is "2011" or "2011-7", in local time.
+const monthName = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
+const parsePeriod = (period: string) => period.split('-').map(Number) as [number, number | undefined]
+
+function periodName(period: string): string {
+  const [year, month] = parsePeriod(period)
+  return month ? monthName.format(new Date(year, month - 1, 1)) : `All of ${year}`
+}
+
+function periodQuery(period: string): string {
+  if (!period) return ''
+  const [year, month] = parsePeriod(period)
+  const from = new Date(year, month ? month - 1 : 0, 1)
+  const to = month ? new Date(year, month, 1) : new Date(year + 1, 0, 1)
+  return `&from=${from.toISOString()}&to=${to.toISOString()}`
+}
+
+function hasPeriod(timeline: TimelineMonth[], period: string): boolean {
+  const [year, month] = parsePeriod(period)
+  return timeline.some((m) => m.year === year && (!month || m.month === month))
+}
+
 function daysLeft(deletedAt: string): string {
   const days = Math.max(0, Math.ceil(TRASH_DAYS - (Date.now() - new Date(deletedAt).getTime()) / 86400000))
   if (days === 0) return 'Ready to delete'
@@ -57,6 +80,8 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   const [view, setView] = useState<View>(start?.view ?? 'media')
   const [device, setDevice] = useState('')
   const [album, setAlbum] = useState('')
+  const [period, setPeriod] = useState('')
+  const [timeline, setTimeline] = useState<TimelineMonth[]>([])
   const [text, setText] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -67,6 +92,7 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   const [confirming, setConfirming] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'info' | 'danger'; title: string; text: string }>()
   const [version, setVersion] = useState(0)
+  const [importing, setImporting] = useState(false)
   const [naming, setNaming] = useState<'create' | 'rename'>()
   const [name, setName] = useState('')
   const top = useRef<HTMLDivElement>(null)
@@ -80,10 +106,22 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
     return () => window.clearTimeout(id)
   }, [text])
 
+  const filter = views.find((v) => v.id === view)!.query + (device && `&deviceId=${device}`) + (album && `&albumId=${album}`) + (search && `&search=${encodeURIComponent(search)}`)
   const query = view === 'memories'
     ? `/files/memories?offsetMinutes=${-new Date().getTimezoneOffset()}`
-    : `/files?page=${page}&pageSize=${PAGE_SIZE}${views.find((v) => v.id === view)!.query}` +
-    (device && `&deviceId=${device}`) + (album && `&albumId=${album}`) + (search && `&search=${encodeURIComponent(search)}`)
+    : `/files?page=${page}&pageSize=${PAGE_SIZE}${filter}${periodQuery(period)}`
+
+  useEffect(() => {
+    if (view === 'memories') return
+    let current = true
+    api.get<TimelineMonth[]>(`/files/timeline?offsetMinutes=${-new Date().getTimezoneOffset()}${filter}`).then(
+      (months) => current && setTimeline(months),
+      () => current && setTimeline([]), // the list itself reports the problem
+    )
+    return () => {
+      current = false
+    }
+  }, [view, filter, version])
 
   useEffect(() => {
     let current = true
@@ -148,6 +186,12 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
       setBusy(undefined)
     }
   }
+
+  const refreshAlbums = albums.refresh
+  const imported = useCallback(() => {
+    setVersion((v) => v + 1)
+    void refreshAlbums()
+  }, [refreshAlbums])
 
   const count = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'file' : 'files'}`
   const act = (action: string, ids: string[], done?: (n: number) => string) =>
@@ -225,24 +269,42 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
     <div ref={top}>
       <PageHeader title="Library" subtitle="Everything your phones have backed up to this computer." />
 
+      {importing && <ImportPanel devices={devices.data ?? []} onChanged={imported} onClose={() => setImporting(false)} />}
+
       <div className="lib-bar">
         <div className="lib-views" role="group" aria-label="Show">
           {views.map((v) => (
-            <button key={v.id} className={`btn btn-small ${view === v.id ? 'btn-primary' : ''}`} aria-pressed={view === v.id} onClick={() => change(() => setView(v.id))}>
+            <button key={v.id} className={`btn btn-small ${view === v.id ? 'btn-primary' : ''}`} aria-pressed={view === v.id} onClick={() => change(() => { setView(v.id); setPeriod('') })}>
               {v.label}
             </button>
           ))}
         </div>
-        <select aria-label="Phone" value={device} onChange={(e) => change(() => { setDevice(e.target.value); setAlbum('') })}>
+        <select aria-label="Phone" value={device} onChange={(e) => change(() => { setDevice(e.target.value); setAlbum(''); setPeriod('') })}>
           <option value="">All phones</option>
           {devices.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
-        <select aria-label="Album" value={album} onChange={(e) => change(() => setAlbum(e.target.value))}>
+        <select aria-label="Album" value={album} onChange={(e) => change(() => { setAlbum(e.target.value); setPeriod('') })}>
           <option value="">All albums</option>
           {albums.data?.filter((a) => !device || a.deviceId === device).map((a) => (
             <option key={a.id} value={a.id}>{a.name} ({a.count}) · {a.deviceName}</option>
           ))}
         </select>
+        {view !== 'memories' && (
+          <select aria-label="Date" value={period} onChange={(e) => change(() => setPeriod(e.target.value))}>
+            <option value="">Any date</option>
+            {period && !hasPeriod(timeline, period) && <option value={period}>{periodName(period)} (0)</option>}
+            {[...new Set(timeline.map((m) => m.year))].map((year) => {
+              const months = timeline.filter((m) => m.year === year)
+              return (
+                <optgroup key={year} label={String(year)}>
+                  <option value={year}>All of {year} ({months.reduce((n, m) => n + m.count, 0).toLocaleString()})</option>
+                  {months.map((m) => <option key={m.month} value={`${year}-${m.month}`}>{periodName(`${year}-${m.month}`)} ({m.count.toLocaleString()})</option>)}
+                </optgroup>
+              )
+            })}
+          </select>
+        )}
+        {!importing && <button className="btn btn-small" onClick={() => setImporting(true)}>Add files from this PC</button>}
         <input type="search" aria-label="Search file names" placeholder="Search file names" value={text} onChange={(e) => setText(e.target.value)} />
       </div>
 

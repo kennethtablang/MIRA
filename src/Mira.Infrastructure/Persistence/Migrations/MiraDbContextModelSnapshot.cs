@@ -400,6 +400,8 @@ namespace Mira.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Sha256", "SizeBytes");
 
+                    b.HasIndex("SizeBytes", "Id");
+
                     b.ToTable("StoredFiles");
                 });
 

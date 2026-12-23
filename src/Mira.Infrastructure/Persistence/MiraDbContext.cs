@@ -92,6 +92,7 @@ public sealed class MiraDbContext(DbContextOptions<MiraDbContext> options) : DbC
             e.Property(x => x.Health).HasDefaultValue(FileHealth.Unknown); // for files stored before health checks existed
             e.HasIndex(x => new { x.Sha256, x.SizeBytes });
             e.HasIndex(x => x.VerifiedAt);
+            e.HasIndex(x => new { x.SizeBytes, x.Id });
             e.Property(x => x.MirrorPath).HasMaxLength(1024);
             e.HasIndex(x => x.MirrorPath);
             e.HasOne(x => x.StorageDestination).WithMany().HasForeignKey(x => x.StorageDestinationId).OnDelete(DeleteBehavior.Restrict);

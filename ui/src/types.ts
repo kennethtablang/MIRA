@@ -198,6 +198,35 @@ export interface Mirror {
   run: Integrity['run']
 }
 
+export interface TimelineMonth {
+  year: number
+  month: number
+  count: number
+}
+
+export interface ImportStatus {
+  folder: string | null
+  media: { files: number; bytes: number }
+  all: { files: number; bytes: number }
+  added: number
+  already: number
+  failedCount: number
+  failed: string[]
+  run: Integrity['run']
+}
+
+export interface RecoveryPoint {
+  volumeIdentifier: string
+  driveLetter: string | null
+  volumeLabel: string | null
+  folder: string
+  name: string
+  savedAt: string
+  files: number
+  devices: number
+  lastBackupAt: string | null
+}
+
 export interface AttentionItem {
   key: string
   level: 'Warning' | 'Problem'
