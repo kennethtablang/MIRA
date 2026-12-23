@@ -103,7 +103,9 @@ public sealed class MirrorTests : IAsyncLifetime
     {
         var (phone, _) = await _host.PairDeviceAsync();
         var a = await UploadAsync(phone, "a.jpg", RandomBytes(300_000));
-        var state = await SetUpAsync();
+        var state = await ReadAsync<MirrorDto>(await _host.Admin.GetAsync("/api/v1/mirror"));
+        Assert.Equal((false, 1, 300_000), (state.IsConfigured, state.Pending, state.PendingBytes)); // to choose a large enough drive
+        state = await SetUpAsync();
         Assert.Equal((1, 0), (state.Copied, state.Pending));
         Assert.NotNull(state.CompletedAt);
         Assert.Equal(File.ReadAllBytes(Assert.Single(Originals())), File.ReadAllBytes(Assert.Single(Copies())));

@@ -71,13 +71,14 @@ public sealed class MirrorService(
 
     public async Task<MirrorDto> GetAsync(CancellationToken ct)
     {
+        var pending = db.StoredFiles.Where(IsPending);
         if (await MirrorConfig.LoadAsync(db, ct) is not { } config || await FindAsync(config.DestinationId, ct) is not { } destination)
         {
-            return MirrorDto.None(state.Run);
+            // What a second drive would have to hold, so the owner can choose one that is large enough.
+            return MirrorDto.None(state.Run) with { Pending = await pending.CountAsync(ct), PendingBytes = await pending.SumAsync(f => (long?)f.SizeBytes, ct) ?? 0 };
         }
 
         var found = locator.Resolve(destination, probeWrite: false);
-        var pending = db.StoredFiles.Where(IsPending);
         return new MirrorDto(true, destination.Volume.VolumeLabel, found.Volume?.DriveLetter ?? destination.Volume.LastKnownDriveLetter,
             found.Destination?.RootPath, found.IsAvailable, found.IsAvailable ? null : found.Message,
             await db.StoredFiles.CountAsync(f => f.MirrorPath != null, ct),
