@@ -3,6 +3,7 @@ import { api, bootstrap } from './api'
 import { storageLabel, useData } from './lib'
 import type { ServerStatus } from './types'
 import { BootSequence } from './hud/BootSequence'
+import { UpdateNotice } from './hud/Updates'
 import { NavBar, type StatusChip } from './hud/NavBar'
 import { Overview } from './pages/Overview'
 import { StoragePage } from './pages/Storage'
@@ -61,6 +62,7 @@ export default function App() {
       <NavBar items={pages} current={page} onSelect={setPage} status={chips} />
 
       <main className={`content ${booting ? 'is-booting' : 'booted'}`} key={page}>
+        {s && page !== 'settings' && <UpdateNotice update={s.update} onChanged={status.refresh} />}
         {page === 'overview' && <Overview status={s} statusError={status.error} onNavigate={setPage} />}
         {page === 'storage' && <StoragePage onChanged={status.refresh} />}
         {page === 'devices' && <DevicesPage status={s} />}

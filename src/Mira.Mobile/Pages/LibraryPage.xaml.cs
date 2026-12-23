@@ -1,236 +1,327 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows.Input;
 using Mira.Mobile.Core;
 using Mira.Mobile.Hud;
 
 namespace Mira.Mobile.Pages;
 
-public sealed record LibraryRow(BackupItemDto Item)
+public sealed class LibraryRow(BackupItemDto item, RemoteLibrary library) : INotifyPropertyChanged
 {
-    public string Badge => Item.Category switch { "Photo" => "IMG", "Video" => "VID", "Audio" => "AUD", "Document" => "DOC", _ => "BIN" };
+    private ImageSource? _thumbnail;
+    private bool _requested;
 
-    public string Detail => $"{Format.Bytes(Item.SizeBytes)} · {(Item.OriginalCreatedAt ?? Item.UploadedAt).ToLocalTime():d MMM yyyy}";
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public BackupItemDto Item => item;
+
+    public DateTime Date => (item.OriginalCreatedAt ?? item.UploadedAt).ToLocalTime();
+
+    public string Badge => item.Category switch { "Photo" => "IMG", "Video" => "VID", "Audio" => "AUD", "Document" => "DOC", _ => "BIN" };
+
+    public string Detail => $"{Format.Bytes(item.SizeBytes)} · {Date:d MMM yyyy}";
+
+    public bool IsVideo => item.Category == "Video";
+
+    /// <summary>Loaded when a tile first asks for it, so only photos that scroll into view are downloaded.</summary>
+    public ImageSource? Thumbnail
+    {
+        get
+        {
+            if (!_requested)
+            {
+                _requested = true;
+                _ = LoadAsync();
+            }
+
+            return _thumbnail;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        if (await library.GetThumbnailAsync(item, preview: false) is { } path)
+        {
+            _thumbnail = ImageSource.FromFile(path);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Thumbnail)));
+        }
+        else
+        {
+            _requested = false; // ask again the next time the tile comes into view
+        }
+    }
 }
 
-/// <summary>Backup library: browse, search, preview and restore (SRS §5.1 mobile item 4, §3.7).</summary>
+public sealed class LibraryDay(DateTime date) : ObservableCollection<LibraryRow>
+{
+    public DateTime Date => date;
+
+    public string Title => date == DateTime.Today ? "Today"
+        : date == DateTime.Today.AddDays(-1) ? "Yesterday"
+        : date.ToString(date.Year == DateTime.Today.Year ? "ddd d MMMM" : "d MMMM yyyy");
+}
+
+/// <summary>Backup library: a photo gallery and a file list, read from the PC (SRS §5.1 mobile item 4, §3.7).</summary>
 public partial class LibraryPage : HudPage
 {
-    private const int PageSize = 50;
+    private const int PageSize = 60;
+    private const int Columns = 3;
+    private const double TileSpacing = 4, SidePadding = 32;
     private static readonly Color Selected = Color.FromArgb("#4D00E5FF");
     private static readonly Color Unselected = Color.FromArgb("#1000E5FF");
 
     private readonly AppSettings _settings;
-    private readonly IFileSaver _saver;
-    private string _search = "", _category = "", _summary = "", _emptyText = "", _downloadTitle = "";
-    private bool _isLoading, _isDownloading, _hasMore, _loadingMore, _loadedOnce;
-    private double _downloadProgress;
-    private int _page;
-    private CancellationTokenSource? _downloadCts;
+    private readonly RemoteLibrary _library;
+    private readonly FileActions _actions;
+    private readonly IVideoPlayer _player;
+    private readonly List<LibraryRow> _media = []; // the gallery without its day groups, for the viewer
+    private string _search = "", _filter = "Gallery", _summary = "", _emptyText = "";
+    private bool _isLoading, _hasMore, _viewerOpen;
+    private double _cellSize = 110;
+    private int _page, _request;
+    private Task? _loadingMore;
+    private (Guid?, DateTime?)? _loadedFor;
 
-    public LibraryPage(AppSettings settings, IFileSaver saver)
+    public LibraryPage(AppSettings settings, RemoteLibrary library, FileActions actions, IVideoPlayer player)
     {
         _settings = settings;
-        _saver = saver;
-        ReloadCommand = new Command(() => _ = LoadAsync(reset: true));
+        _library = library;
+        _actions = actions;
+        _player = player;
+        ReloadCommand = new Command(() => _ = LoadAsync(reconnect: true));
         InitializeComponent();
     }
 
+    public ObservableCollection<LibraryDay> Days { get; } = [];
     public ObservableCollection<LibraryRow> Items { get; } = [];
     public ICommand ReloadCommand { get; }
     public string Search { get => _search; set => Set(ref _search, value); }
     public string Summary { get => _summary; set => Set(ref _summary, value); }
     public string EmptyText { get => _emptyText; set => Set(ref _emptyText, value); }
     public bool IsLoading { get => _isLoading; set => Set(ref _isLoading, value); }
-    public bool IsDownloading { get => _isDownloading; set => Set(ref _isDownloading, value); }
-    public string DownloadTitle { get => _downloadTitle; set => Set(ref _downloadTitle, value); }
-    public double DownloadProgress { get => _downloadProgress; set => Set(ref _downloadProgress, value); }
-    public Color AllColor => _category == "" ? Selected : Unselected;
-    public Color PhotoColor => _category == "Photo" ? Selected : Unselected;
-    public Color VideoColor => _category == "Video" ? Selected : Unselected;
-    public Color DocColor => _category == "Document" ? Selected : Unselected;
+    public double CellSize { get => _cellSize; set => Set(ref _cellSize, value); }
+    public bool IsGallery => _filter is "Gallery" or "Video";
+    public bool IsList => !IsGallery;
+    public Color GalleryColor => ColorOf("Gallery");
+    public Color VideoColor => ColorOf("Video");
+    public Color DocColor => ColorOf("Document");
+    public Color AllColor => ColorOf("All");
 
-    protected override void Subscribe() => _settings.Changed += OnSettingsChanged;
+    private Color ColorOf(string filter) => _filter == filter ? Selected : Unselected;
 
-    protected override void Unsubscribe() => _settings.Changed -= OnSettingsChanged;
-
-    private void OnSettingsChanged() => _loadedOnce = false;
-
-    protected override Task RefreshAsync() => _loadedOnce ? Task.CompletedTask : LoadAsync(reset: true);
-
-    private async Task<MiraClient?> CreateClientAsync()
+    protected override void Subscribe()
     {
-        if (_settings.Connection is not { } connection || await _settings.GetTokenAsync() is not { } token)
-        {
-            EmptyText = "Pair this phone with MIRA to browse its backups.";
-            return null;
-        }
-
-        return new MiraClient(connection, token, _settings.SetPreferredHost);
     }
 
-    private async Task LoadAsync(bool reset)
+    protected override void Unsubscribe()
     {
-        if (_loadingMore || (!reset && !_hasMore))
+    }
+
+    /// <summary>Reloads when the page appears and there was a new backup or another pairing since the last load.</summary>
+    protected override Task RefreshAsync()
+    {
+        if (_viewerOpen)
         {
-            return;
+            _viewerOpen = false; // keep the scroll position after looking at a photo
+            return Task.CompletedTask;
         }
 
-        _loadingMore = true;
-        IsLoading = reset;
+        return _loadedFor == State ? Task.CompletedTask : LoadAsync();
+    }
+
+    private (Guid?, DateTime?) State => (_settings.Connection?.DeviceId, _settings.LastSuccessfulBackup);
+
+    protected override void OnSizeAllocated(double width, double height)
+    {
+        base.OnSizeAllocated(width, height);
+        if (width > SidePadding)
+        {
+            CellSize = Math.Floor((width - SidePadding - (Columns - 1) * TileSpacing) / Columns);
+        }
+    }
+
+    private async Task LoadAsync(bool reconnect = false)
+    {
+        var request = ++_request; // a newer filter or search replaces an unfinished load
+        _loadingMore = null;
+        _hasMore = false;
+        IsLoading = true;
+        var state = State;
         try
         {
-            using var client = await CreateClientAsync();
-            if (client is null)
+            if (_settings.Connection is null)
             {
-                Items.Clear();
+                Clear();
                 Summary = "";
+                EmptyText = "Pair this phone with MIRA to browse its backups.";
                 return;
             }
 
-            var page = reset ? 1 : _page + 1;
-            var result = await client.ListFilesAsync(Search, _category.Length == 0 ? null : _category, page, PageSize, CancellationToken.None);
-            if (reset)
+            if (reconnect)
             {
-                Items.Clear();
+                await _library.ReconnectAsync();
             }
 
-            foreach (var item in result.Items)
+            var result = await FetchAsync(1);
+            if (request != _request)
             {
-                Items.Add(new LibraryRow(item));
+                return;
             }
 
-            _page = page;
-            _hasMore = result.HasMore;
-            _loadedOnce = true;
+            Clear();
+            Append(result);
+            _loadedFor = state;
             Summary = $"{result.TotalCount:N0} FILE(S) ON {_settings.Connection!.ServerName.ToUpperInvariant()}";
-            EmptyText = Search.Length > 0 ? "No files match your search." : "No backups from this phone yet.";
+            EmptyText = Search.Length > 0 ? "No files match your search." : "No backups from this phone here yet.";
         }
-        catch (Exception ex) when (ex is ServerUnreachableException or MiraApiException)
+        catch (Exception ex) when (ex is ServerUnreachableException or MiraApiException or IOException or HttpRequestException)
         {
-            EmptyText = ex.Message;
-            if (reset)
+            if (request == _request)
             {
-                Items.Clear();
+                Clear();
+                Summary = "";
+                EmptyText = ex.Message;
+                _loadedFor = null;
             }
         }
         finally
         {
-            _loadingMore = false;
-            IsLoading = false;
+            if (request == _request)
+            {
+                IsLoading = false;
+            }
         }
     }
 
-    private void OnSearch(object? sender, EventArgs e) => _ = LoadAsync(reset: true);
-
-    private void OnLoadMore(object? sender, EventArgs e) => _ = LoadAsync(reset: false);
-
-    private void OnCategoryClicked(object? sender, EventArgs e)
+    /// <summary>Loads the next page once, however many callers ask for it.</summary>
+    private Task LoadMoreAsync()
     {
-        _category = (string)((Button)sender!).CommandParameter!;
-        OnPropertyChanged(nameof(AllColor));
-        OnPropertyChanged(nameof(PhotoColor));
-        OnPropertyChanged(nameof(VideoColor));
-        OnPropertyChanged(nameof(DocColor));
-        _ = LoadAsync(reset: true);
+        if (_loadingMore is { IsCompleted: false } running)
+        {
+            return running;
+        }
+
+        return _hasMore ? _loadingMore = NextAsync() : Task.CompletedTask;
+
+        async Task NextAsync()
+        {
+            var request = _request;
+            try
+            {
+                var result = await FetchAsync(_page + 1);
+                if (request == _request)
+                {
+                    Append(result);
+                }
+            }
+            catch (Exception ex) when (ex is ServerUnreachableException or MiraApiException or IOException or HttpRequestException)
+            {
+                // Scrolling further, or pulling to refresh, tries again.
+            }
+        }
+    }
+
+    private async Task<PagedResult<BackupItemDto>> FetchAsync(int page)
+    {
+        var client = await _library.GetClientAsync() ?? throw new ServerUnreachableException("Pair this phone with MIRA to browse its backups.");
+        var category = _filter is "Video" or "Document" ? _filter : null;
+        return await client.ListFilesAsync(Search, category, media: _filter == "Gallery", byDateTaken: IsGallery, page, PageSize, CancellationToken.None);
+    }
+
+    private void Append(PagedResult<BackupItemDto> result)
+    {
+        _page = result.Page;
+        _hasMore = result.HasMore;
+        foreach (var item in result.Items)
+        {
+            var row = new LibraryRow(item, _library);
+            if (IsList)
+            {
+                Items.Add(row);
+                continue;
+            }
+
+            if (item.Category is not ("Photo" or "Video"))
+            {
+                continue; // a PC with an older MIRA ignores the gallery filter
+            }
+
+            _media.Add(row);
+            if (Days.LastOrDefault() is { } last && last.Date == row.Date.Date)
+            {
+                last.Add(row);
+            }
+            else
+            {
+                Days.Add(new LibraryDay(row.Date.Date) { row });
+            }
+        }
+    }
+
+    private void Clear()
+    {
+        Items.Clear();
+        Days.Clear();
+        _media.Clear();
+    }
+
+    private void OnSearch(object? sender, EventArgs e) => _ = LoadAsync();
+
+    private void OnLoadMore(object? sender, EventArgs e) => _ = LoadMoreAsync();
+
+    private void OnFilterClicked(object? sender, EventArgs e)
+    {
+        _filter = (string)((Button)sender!).CommandParameter!;
+        Clear();
+        EmptyText = "";
+        foreach (var name in new[] { nameof(IsGallery), nameof(IsList), nameof(GalleryColor), nameof(VideoColor), nameof(DocColor), nameof(AllColor) })
+        {
+            OnPropertyChanged(name);
+        }
+
+        _ = LoadAsync();
+    }
+
+    private async void OnTileTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Parameter is LibraryRow row && _media.IndexOf(row) is >= 0 and var index)
+        {
+            await OpenViewerAsync(_media, index, LoadMoreAsync);
+        }
     }
 
     private async void OnRowTapped(object? sender, TappedEventArgs e)
     {
-        if (e.Parameter is not LibraryRow row || IsDownloading)
+        if (e.Parameter is not LibraryRow row)
         {
             return;
         }
 
-        var action = await DisplayActionSheetAsync(row.Item.Name, "Close", null, "Open", "Save to phone");
-        if (action == "Open")
+        switch (await DisplayActionSheetAsync(row.Item.Name, "Close", null, "Open", "Share", "Save to phone"))
         {
-            await PreviewAsync(row.Item);
-        }
-        else if (action == "Save to phone")
-        {
-            await RestoreAsync(row.Item);
-        }
-    }
-
-    /// <summary>Downloads to the cache and hands the file to a viewer app.</summary>
-    private async Task PreviewAsync(BackupItemDto item)
-    {
-        var dir = Path.Combine(FileSystem.CacheDirectory, "preview");
-        Directory.CreateDirectory(dir);
-        foreach (var old in Directory.EnumerateFiles(dir))
-        {
-            File.Delete(old); // keep at most one preview around
-        }
-
-        var path = Path.Combine(dir, SafeName(item.Name));
-        var ok = await DownloadAsync(item, () => (File.Create(path), success =>
-        {
-            if (!success)
-            {
-                File.Delete(path);
-            }
-
-            return Task.CompletedTask;
-        }));
-        if (ok)
-        {
-            await Launcher.Default.OpenAsync(new OpenFileRequest(item.Name, new ReadOnlyFile(path, item.MimeType)));
+            case "Open" when row.Item.Category is "Photo" or "Video":
+                await OpenViewerAsync([row], 0, () => Task.CompletedTask);
+                break;
+            case "Open":
+                await _actions.OpenWithAsync(this, Downloads, row.Item);
+                break;
+            case "Share":
+                await _actions.ShareAsync(this, Downloads, row.Item);
+                break;
+            case "Save to phone":
+                await _actions.SaveAsync(this, Downloads, row.Item);
+                break;
         }
     }
 
-    /// <summary>Restore into Pictures/Movies/Download › MIRA (FR-LIB restore).</summary>
-    private async Task RestoreAsync(BackupItemDto item)
+    private async Task OpenViewerAsync(IReadOnlyList<LibraryRow> rows, int index, Func<Task> loadMore)
     {
-        if (await DownloadAsync(item, () => _saver.CreateDownload(SafeName(item.Name), item.MimeType)))
+        if (_viewerOpen)
         {
-            await DisplayAlertAsync("Saved", $"{item.Name} was restored to this phone (folder \"MIRA\").", "OK");
-        }
-    }
-
-    private async Task<bool> DownloadAsync(BackupItemDto item, Func<(Stream Stream, Func<bool, Task> Finish)> open)
-    {
-        using var client = await CreateClientAsync();
-        if (client is null)
-        {
-            return false;
+            return; // double tap
         }
 
-        _downloadCts = new CancellationTokenSource();
-        DownloadTitle = item.Name;
-        DownloadProgress = 0;
-        IsDownloading = true;
-        var (stream, finish) = open();
-        var success = false;
-        try
-        {
-            var progress = new Progress<long>(bytes => DownloadProgress = item.SizeBytes > 0 ? (double)bytes / item.SizeBytes : 0);
-            await client.DownloadAsync(item.FileId, stream, progress, _downloadCts.Token);
-            success = true;
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex) when (ex is ServerUnreachableException or MiraApiException or IOException)
-        {
-            await DisplayAlertAsync("Download failed", ex.Message, "OK");
-        }
-        finally
-        {
-            await finish(success);
-            IsDownloading = false;
-            _downloadCts.Dispose();
-            _downloadCts = null;
-        }
-
-        return success;
-    }
-
-    private void OnCancelDownload(object? sender, EventArgs e) => _downloadCts?.Cancel();
-
-    private static string SafeName(string name)
-    {
-        var invalid = Path.GetInvalidFileNameChars();
-        var clean = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim();
-        return clean.Length == 0 ? "file" : clean;
+        _viewerOpen = true;
+        await Navigation.PushModalAsync(new ViewerPage(_library, _actions, _player, rows, index, loadMore));
     }
 }

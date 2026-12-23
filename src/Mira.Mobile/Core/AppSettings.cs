@@ -15,8 +15,17 @@ public sealed record ServerConnection(
     /// <summary>The address that answered last; tried first next time.</summary>
     public string? PreferredHost { get; init; }
 
-    public IEnumerable<string> HostsInOrder =>
-        PreferredHost is { } preferred && Hosts.Contains(preferred) ? Hosts.Where(h => h != preferred).Prepend(preferred) : Hosts;
+    /// <summary>An address the user typed for use away from home, such as the PC's Tailscale name.</summary>
+    public string? RemoteHost { get; init; }
+
+    public IEnumerable<string> HostsInOrder
+    {
+        get
+        {
+            var all = (RemoteHost is { } remote ? Hosts.Append(remote) : Hosts).Distinct().ToList();
+            return PreferredHost is { } preferred && all.Contains(preferred) ? all.Where(h => h != preferred).Prepend(preferred) : all;
+        }
+    }
 }
 
 /// <summary>User preferences and the pairing record (FR-BKP-001/005, FR-UPL-012/013).</summary>
@@ -24,6 +33,7 @@ public sealed class AppSettings
 {
     private const string TokenKey = "mira.device-token";
     private const string ConnectionKey = "mira.connection";
+    private const int MaxHosts = 10;
 
     public event Action? Changed;
 
@@ -43,6 +53,13 @@ public sealed class AppSettings
     {
         get => Preferences.Get("backup.videos", true);
         set => Set("backup.videos", value);
+    }
+
+    /// <summary>Off by default: it needs "All files access", which the user grants in Android settings.</summary>
+    public bool IncludeDocuments
+    {
+        get => Preferences.Get("backup.documents", false);
+        set => Set("backup.documents", value);
     }
 
     public bool WifiOnly
@@ -120,8 +137,41 @@ public sealed class AppSettings
         }
     }
 
+    /// <summary>
+    /// Remembers the addresses the PC reports, newest first. This is how a phone paired before a VPN was set up learns
+    /// the VPN address. Safe because every connection still checks the pinned certificate.
+    /// </summary>
+    public void LearnHosts(IReadOnlyList<string>? reported)
+    {
+        if (reported is not { Count: > 0 } || Connection is not { } c)
+        {
+            return;
+        }
+
+        var hosts = reported.Concat(c.Hosts).Distinct().Take(MaxHosts).ToList();
+        if (!hosts.SequenceEqual(c.Hosts))
+        {
+            Preferences.Set(ConnectionKey, JsonSerializer.Serialize(c with { Hosts = hosts }, Json.Options));
+        }
+    }
+
+    public void SetRemoteHost(string? host)
+    {
+        if (Connection is { } c && c.RemoteHost != host)
+        {
+            Preferences.Set(ConnectionKey, JsonSerializer.Serialize(c with { RemoteHost = host }, Json.Options));
+            Changed?.Invoke();
+        }
+    }
+
     public async Task SavePairingAsync(ServerConnection connection, string token)
     {
+        // Pairing the same PC again keeps the address the user typed for it.
+        if (Connection is { } old && old.Fingerprint == connection.Fingerprint)
+        {
+            connection = connection with { RemoteHost = old.RemoteHost };
+        }
+
         await SecureStorage.Default.SetAsync(TokenKey, token);
         Preferences.Set(ConnectionKey, JsonSerializer.Serialize(connection, Json.Options));
         Changed?.Invoke();
@@ -144,6 +194,7 @@ public sealed class AppSettings
     {
         SecureStorage.Default.Remove(TokenKey);
         Preferences.Remove(ConnectionKey);
+        RemoteLibrary.ClearCache();
         Changed?.Invoke();
     }
 

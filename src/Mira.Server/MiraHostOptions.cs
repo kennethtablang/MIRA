@@ -39,6 +39,9 @@ public sealed class MiraHostOptions
     /// <summary>Write logs to files under the data directory.</summary>
     public bool EnableFileLogging { get; init; } = true;
 
+    /// <summary>In-app updates (portable installations). Null turns them off.</summary>
+    public Updates.UpdateOptions? Updates { get; init; }
+
     public Action<UploadOptions>? ConfigureUploads { get; init; }
     public Action<StorageOptions>? ConfigureStorage { get; init; }
     public Action<PairingOptions>? ConfigurePairing { get; init; }

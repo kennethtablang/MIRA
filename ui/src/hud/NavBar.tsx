@@ -82,9 +82,10 @@ export function NavBar<T extends string>({
   return (
     <header className={`navbar ${win.active ? '' : 'inactive'}`} onMouseDown={onBarMouseDown}>
       <div className="nb-brand">
-        <svg className="brand-mark" viewBox="0 0 40 40" aria-hidden>
-          <polygon points="20,2 37,11 37,29 20,38 3,29 3,11" className="brand-hex" />
-          <polyline points="11,27 11,14 20,22 29,14 29,27" className="brand-m" />
+        <svg className="brand-mark" viewBox="0 0 100 100" aria-hidden>
+          <ellipse cx="50" cy="50" rx="42" ry="15" transform="rotate(-20 50 50)" className="brand-orbit" />
+          <path d="M50 16 L56.5 43.5 L84 50 L56.5 56.5 L50 84 L43.5 56.5 L16 50 L43.5 43.5 Z" className="brand-star" />
+          <circle cx="89.5" cy="35.6" r="6.5" className="brand-star" />
         </svg>
         <span className="brand-name">MIRA</span>
       </div>

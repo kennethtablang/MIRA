@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import { errorMessage, formatDate } from '../lib'
 import type { ServerStatus } from '../types'
+import { UpdatePanel } from '../hud/Updates'
 import { Alert, PageHeader, Panel, StatusTag } from '../hud/Hud'
 
 export function SettingsPage({ status, onChanged }: { status?: ServerStatus; onChanged: () => void }) {
@@ -71,6 +72,8 @@ export function SettingsPage({ status, onChanged }: { status?: ServerStatus; onC
         </dl>
       </Panel>
 
+      {status && status.update.state !== 'Disabled' && <UpdatePanel update={status.update} onChanged={onChanged} />}
+
       <Panel title="Application data" tag="SYS-02">
         <dl className="facts">
           <dt>Data folder</dt>
@@ -79,8 +82,8 @@ export function SettingsPage({ status, onChanged }: { status?: ServerStatus; onC
           <dd className="mono">{status?.version ?? '…'}</dd>
         </dl>
         <p className="note">
-          The data folder holds MIRA's database, logs and certificate, not your backed-up files. When updating MIRA, close it first, replace the
-          application files, and keep the Data folder.
+          The data folder holds MIRA's database, logs and certificate, not your backed-up files. Updates keep it. If you ever
+          replace MIRA's files by hand, close MIRA first and keep the Data folder.
         </p>
       </Panel>
     </>

@@ -19,15 +19,17 @@ public partial class QueuePage : HudPage
     private readonly UploadQueue _queue;
     private readonly BackupEngine _engine;
     private readonly FileImporter _importer;
+    private readonly IDocumentPicker _picker;
     private string _filter = "active";
     private string _summary = "", _emptyText = "", _pauseText = "PAUSE ALL";
     private bool _hasFailed, _hasPaused;
 
-    public QueuePage(UploadQueue queue, BackupEngine engine, FileImporter importer)
+    public QueuePage(UploadQueue queue, BackupEngine engine, FileImporter importer, IDocumentPicker picker)
     {
         _queue = queue;
         _engine = engine;
         _importer = importer;
+        _picker = picker;
         InitializeComponent();
     }
 
@@ -107,7 +109,7 @@ public partial class QueuePage : HudPage
     {
         var live = item.Status == QueueStatus.Uploading && state.CurrentFile == item.Name;
         var sent = live ? state.CurrentBytes : item.BytesSent;
-        var kind = item.Kind switch { MediaKind.Photo => "PHOTO", MediaKind.Video => "VIDEO", _ => "FILE" };
+        var kind = item.Kind switch { MediaKind.Photo => "PHOTO", MediaKind.Video => "VIDEO", MediaKind.Document => "DOCUMENT", _ => "FILE" };
         var detail = item.Status switch
         {
             QueueStatus.Completed => $"{kind} · {Format.Bytes(item.SizeBytes)} · {Format.Ago(item.CompletedAt)}",
@@ -190,10 +192,10 @@ public partial class QueuePage : HudPage
     /// </summary>
     private async void OnAddFilesClicked(object? sender, EventArgs e)
     {
-        IEnumerable<FileResult?>? picked;
+        IReadOnlyList<ImportSource> sources;
         try
         {
-            picked = await FilePicker.Default.PickMultipleAsync(new PickOptions { PickerTitle = "Choose files to back up" });
+            sources = await _picker.PickAsync();
         }
         catch (Exception ex)
         {
@@ -201,9 +203,6 @@ public partial class QueuePage : HudPage
             return;
         }
 
-        var sources = (picked ?? []).OfType<FileResult>()
-            .Select(file => new ImportSource(file.FileName, file.ContentType, null, file.OpenReadAsync))
-            .ToList();
         if (sources.Count == 0)
         {
             return;

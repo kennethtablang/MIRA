@@ -17,7 +17,8 @@
     <ApplicationTitle>MIRA</ApplicationTitle>
     <ApplicationId>app.mira.mobile</ApplicationId>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
-    <ApplicationVersion>1</ApplicationVersion>
+    <!-- 0.2.0 -> 200, 1.4.12 -> 10412. Android refuses to install a lower number over a higher one. -->
+    <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Multiply($(Version.Split('.')[0]), 10000)), $([MSBuild]::Add($([MSBuild]::Multiply($(Version.Split('.')[1]), 100)), $(Version.Split('.')[2])))))</ApplicationVersion>
 
     <!-- Android 10+: scoped storage, MediaStore downloads and ACCESS_MEDIA_LOCATION (SRS §16 item 3). -->
     <SupportedOSPlatformVersion>29.0</SupportedOSPlatformVersion>
@@ -37,6 +38,11 @@
     <AndroidSigningStorePass>env:MIRA_KEYSTORE_PASS</AndroidSigningStorePass>
     <AndroidSigningKeyPass>env:MIRA_KEYSTORE_PASS</AndroidSigningKeyPass>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\UpdateFeed.cs" Link="Core\UpdateFeed.cs" />
+    <AssemblyMetadata Include="MiraUpdateFeed" Value="$(MiraUpdateFeed)" Condition="'$(MiraUpdateFeed)' != ''" />
+  </ItemGroup>
 
   <ItemGroup>
     <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#03070D" />

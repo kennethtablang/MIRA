@@ -15,6 +15,9 @@
     <PackageReference Include="Serilog.Sinks.File" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\Shared\UpdateFeed.cs" Link="Updates\UpdateFeed.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Mira.Tests" />
   </ItemGroup>
 </Project>

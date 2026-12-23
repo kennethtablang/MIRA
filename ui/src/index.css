@@ -87,8 +87,8 @@ h1, h2 { margin: 0; font-weight: 600; }
 
 .nb-brand { display: flex; align-items: center; gap: 10px; padding-right: 18px; margin-right: 6px; border-right: 1px solid var(--line-faint); }
 .brand-mark { width: 30px; height: 30px; filter: drop-shadow(0 0 6px rgba(0, 229, 255, 0.6)); }
-.brand-hex { fill: rgba(0, 229, 255, 0.08); stroke: var(--c); stroke-width: 1.5; }
-.brand-m { fill: none; stroke: var(--c); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+.brand-orbit { fill: none; stroke: var(--c); stroke-width: 6; }
+.brand-star { fill: var(--c); }
 .brand-name { font-family: var(--font-display); font-weight: 700; font-size: 16px; letter-spacing: 0.3em; color: #eaffff; text-shadow: var(--glow-md); }
 
 .nb-tabs { display: flex; align-items: stretch; gap: 2px; }
@@ -508,3 +508,9 @@ html.host-idle *, html.host-idle *::before, html.host-idle *::after {
   .caret { opacity: 1; }
   .alert::after, .panel.pulse::after { opacity: 1; }
 }
+
+/* ---------- Updates ---------- */
+.content > .alert { margin-bottom: 14px; }
+.check { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); cursor: pointer; }
+.check input { accent-color: var(--c); width: 16px; height: 16px; }
+.pre-line { white-space: pre-line; }

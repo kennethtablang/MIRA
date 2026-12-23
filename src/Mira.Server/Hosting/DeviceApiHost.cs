@@ -60,11 +60,19 @@ internal static class DeviceApiHost
             o.OnRejected = (ctx, _) => new ValueTask(ProblemWriter.WriteAsync(ctx.HttpContext, StatusCodes.Status429TooManyRequests,
                 ErrorCodes.RateLimited, "Too many requests. Please wait and try again."));
             o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-                RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 1200,
-                    Window = TimeSpan.FromMinutes(1),
-                }));
+                // Thumbnails are counted apart: scrolling a gallery asks for many small images and must not
+                // use up the allowance of a backup running at the same time.
+                IsThumbnail(ctx)
+                    ? RateLimitPartition.GetFixedWindowLimiter("thumbnails:" + ClientKey(ctx), _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 6000,
+                        Window = TimeSpan.FromMinutes(1),
+                    })
+                    : RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 1200,
+                        Window = TimeSpan.FromMinutes(1),
+                    }));
             o.AddPolicy(PairingRateLimit, ctx =>
                 RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ => new FixedWindowRateLimiterOptions
                 {
@@ -100,6 +108,9 @@ internal static class DeviceApiHost
         app.MapFallback((HttpContext ctx) => ProblemWriter.WriteAsync(ctx, StatusCodes.Status404NotFound, "NOT_FOUND", "Unknown API endpoint."));
         return app;
     }
+
+    private static bool IsThumbnail(HttpContext ctx) =>
+        ctx.Request.Path.Value?.EndsWith("/thumbnail", StringComparison.OrdinalIgnoreCase) == true;
 
     private static string ClientKey(HttpContext ctx) => ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 }

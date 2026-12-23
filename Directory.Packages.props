@@ -11,6 +11,7 @@
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(MicrosoftNet10Version)" />
     <PackageVersion Include="Microsoft.Extensions.Options" Version="$(MicrosoftNet10Version)" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="$(MicrosoftNet10Version)" />
+    <PackageVersion Include="System.Drawing.Common" Version="$(MicrosoftNet10Version)" />
   </ItemGroup>
   <ItemGroup Label="Third party">
     <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />

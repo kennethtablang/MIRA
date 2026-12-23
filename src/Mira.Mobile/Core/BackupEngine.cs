@@ -56,6 +56,11 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
         ["STORAGE_UNAVAILABLE", "STORAGE_NOT_CONFIGURED", "STORAGE_FULL", "RATE_LIMITED", "TOO_MANY_ACTIVE_UPLOADS", "SERVER_INTERNAL_ERROR"];
 
     private readonly SemaphoreSlim _runLock = new(1, 1);
+
+    /// <summary>The documents scan walks the whole of shared storage, so automatic runs repeat it at most this often.</summary>
+    private static readonly TimeSpan DocumentScanInterval = TimeSpan.FromMinutes(15);
+
+    private DateTime _lastDocumentScan = DateTime.MinValue;
     private CancellationTokenSource? _runCts;
     private bool _pauseRequested;
     private int _uploaded, _failed, _fileCount;
@@ -125,16 +130,27 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
 
     public Task ResumeAllAsync() => queue.MoveAllAsync(QueueStatus.Paused, QueueStatus.Pending);
 
-    /// <summary>Discovers new photos/videos and queues them (FR-BKP-004). Returns how many were added.</summary>
-    public async Task<int> ScanAsync(CancellationToken ct)
+    /// <summary>
+    /// Discovers new photos, videos and documents and queues them (FR-BKP-004). Returns how many were added.
+    /// <paramref name="force"/> also rescans documents when the last documents scan was recent.
+    /// </summary>
+    public async Task<int> ScanAsync(CancellationToken ct, bool force = false)
     {
-        if (!media.HasMediaAccess || !(settings.IncludePhotos || settings.IncludeVideos))
+        var added = 0;
+        if (media.HasMediaAccess && (settings.IncludePhotos || settings.IncludeVideos))
         {
-            return 0;
+            var found = await Task.Run(() => media.Scan(settings.IncludePhotos, settings.IncludeVideos), ct);
+            added += await queue.AddAsync(found, ct);
         }
 
-        var found = await Task.Run(() => media.Scan(settings.IncludePhotos, settings.IncludeVideos), ct);
-        return await queue.AddAsync(found, ct);
+        if (settings.IncludeDocuments && media.HasDocumentAccess && (force || DateTime.UtcNow - _lastDocumentScan >= DocumentScanInterval))
+        {
+            var documents = await Task.Run(() => media.ScanDocuments(), ct);
+            added += await queue.AddAsync(documents, ct);
+            _lastDocumentScan = DateTime.UtcNow;
+        }
+
+        return added;
     }
 
     private async Task<RunOutcome> RunCoreAsync(bool manual, DateTime deadline, CancellationToken ct)
@@ -146,13 +162,17 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
             return Blocked("Automatic backup is off.", isError: false);
         }
 
-        Publish(new EngineState(RunPhase.Scanning, null, 0, 0, "Looking for new photos and videos…", false));
+        Publish(new EngineState(RunPhase.Scanning, null, 0, 0, "Looking for new files…", false));
         if (!media.HasMediaAccess && (settings.IncludePhotos || settings.IncludeVideos))
         {
             LastBlocker = "MIRA can't see your photos and videos. Allow access in Settings › Backup.";
         }
+        else if (settings.IncludeDocuments && !media.HasDocumentAccess)
+        {
+            LastBlocker = "MIRA can't see your documents. Allow \"All files access\" in Settings › Backup.";
+        }
 
-        await ScanAsync(ct);
+        await ScanAsync(ct, force: manual);
 
         if (settings.Connection is not { } connection || await settings.GetTokenAsync() is not { } token)
         {
@@ -176,7 +196,7 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
 
         // Re-queue failed jobs that still have attempts left (FR-UPL-005).
         await RequeueRetryableFailuresAsync(ct);
-        if (await queue.NextPendingAsync(settings.IncludePhotos, settings.IncludeVideos, ct) is null)
+        if (await queue.NextPendingAsync(settings.IncludePhotos, settings.IncludeVideos, settings.IncludeDocuments, ct) is null)
         {
             LastBlocker = null;
             return Finish(RunOutcome.Done, "Everything is backed up.");
@@ -188,6 +208,7 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
         try
         {
             status = await client.GetStatusAsync(ct);
+            settings.LearnHosts(status.Addresses);
         }
         catch (ServerUnreachableException ex)
         {
@@ -205,8 +226,8 @@ public sealed class BackupEngine(AppSettings settings, UploadQueue queue, IMedia
             return Blocked(status.Storage.Message, isError: true);
         }
 
-        _fileCount = await queue.CountPendingAsync(settings.IncludePhotos, settings.IncludeVideos, ct);
-        while (await queue.NextPendingAsync(settings.IncludePhotos, settings.IncludeVideos, ct) is { } item)
+        _fileCount = await queue.CountPendingAsync(settings.IncludePhotos, settings.IncludeVideos, settings.IncludeDocuments, ct);
+        while (await queue.NextPendingAsync(settings.IncludePhotos, settings.IncludeVideos, settings.IncludeDocuments, ct) is { } item)
         {
             if (DateTime.UtcNow >= deadline)
             {

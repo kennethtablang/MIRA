@@ -21,10 +21,18 @@ public static class MauiProgram
                 fonts.AddFont("ShareTechMono-Regular.ttf", "ShareTechMono");
             });
 
+#if ANDROID
+        builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Hud.ZoomImage, ZoomImageHandler>());
+#endif
+
         builder.Services.AddSingleton<AppSettings>();
         builder.Services.AddSingleton(_ => new UploadQueue(Path.Combine(FileSystem.AppDataDirectory, "queue.db")));
         builder.Services.AddSingleton<BackupEngine>();
         builder.Services.AddSingleton<FileImporter>();
+        builder.Services.AddSingleton<RemoteLibrary>();
+        builder.Services.AddSingleton<FileActions>();
+        builder.Services.AddSingleton<AppUpdater>();
+        builder.Services.AddSingleton<UpdateActions>();
 #if ANDROID
         builder.Services.AddSingleton<AndroidBackupNotifications>();
         builder.Services.AddSingleton<IBackupNotifications>(sp => sp.GetRequiredService<AndroidBackupNotifications>());
@@ -32,6 +40,9 @@ public static class MauiProgram
         builder.Services.AddSingleton<IDeviceConditions, AndroidDeviceConditions>();
         builder.Services.AddSingleton<IBackupScheduler, WorkManagerScheduler>();
         builder.Services.AddSingleton<IFileSaver, AndroidFileSaver>();
+        builder.Services.AddSingleton<IPackageInstaller, AndroidPackageInstaller>();
+        builder.Services.AddSingleton<IVideoPlayer, AndroidVideoPlayer>();
+        builder.Services.AddSingleton<IDocumentPicker, AndroidDocumentPicker>();
         builder.Services.AddSingleton<IQrScanner, GoogleCodeScanner>();
 #endif
 

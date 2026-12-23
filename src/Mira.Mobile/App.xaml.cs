@@ -8,8 +8,9 @@ public partial class App : Application
     private readonly AppSettings _settings;
     private readonly IBackupScheduler _scheduler;
     private readonly BackupEngine _engine;
+    private readonly AppUpdater _updater;
 
-    public App(AppShell shell, AppSettings settings, IBackupScheduler scheduler, BackupEngine engine)
+    public App(AppShell shell, AppSettings settings, IBackupScheduler scheduler, BackupEngine engine, AppUpdater updater)
     {
         InitializeComponent();
         UserAppTheme = AppTheme.Dark;
@@ -17,6 +18,7 @@ public partial class App : Application
         _settings = settings;
         _scheduler = scheduler;
         _engine = engine;
+        _updater = updater;
     }
 
     protected override Window CreateWindow(IActivationState? activationState) => new(_shell) { Title = "MIRA" };
@@ -25,9 +27,26 @@ public partial class App : Application
     {
         _scheduler.Schedule(_settings);
         StartForegroundRun();
+        CheckForUpdate();
     }
 
-    protected override void OnResume() => StartForegroundRun();
+    protected override void OnResume()
+    {
+        StartForegroundRun();
+        CheckForUpdate();
+    }
+
+    private void CheckForUpdate() => _ = Task.Run(async () =>
+    {
+        try
+        {
+            await _updater.CheckIfDueAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Update check failed: {ex}");
+        }
+    });
 
     /// <summary>While the app is open, back up immediately instead of waiting for WorkManager.</summary>
     public void StartForegroundRun(bool manual = false)

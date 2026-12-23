@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+  <!-- MIRA mark: "Star Orbit". The star is the PC (Mira, the star in Cetus); the dot is a phone in orbit. -->
+  <ellipse cx="50" cy="50" rx="42" ry="15" transform="rotate(-20 50 50)" fill="none" stroke="#00E5FF" stroke-width="4.5"/>
+  <path d="M50 16 L56.5 43.5 L84 50 L56.5 56.5 L50 84 L43.5 56.5 L16 50 L43.5 43.5 Z" fill="#00E5FF"/>
+  <circle cx="89.5" cy="35.6" r="5.5" fill="#00E5FF"/>
+</svg>

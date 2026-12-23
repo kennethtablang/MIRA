@@ -21,7 +21,8 @@ public sealed record DeviceServerStatusDto(
     string DeviceName,
     bool AcceptingUploads,
     DeviceStorageStatusDto Storage,
-    UploadLimitsDto Limits);
+    UploadLimitsDto Limits,
+    IReadOnlyList<string>? Addresses = null); // absent before MIRA 0.2
 
 public sealed record CreateUploadRequest(
     string FileName,

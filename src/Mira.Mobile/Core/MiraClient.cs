@@ -49,12 +49,18 @@ public sealed class ServerUnreachableException(string message, Exception? inner 
 /// <summary>Device API client with certificate pinning and multi-address fail-over.</summary>
 public sealed class MiraClient : IDisposable
 {
-    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10); // a sleeping VPN can take several seconds
+    private static readonly TimeSpan ProbeStagger = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan FailureLifetime = TimeSpan.FromSeconds(5);
 
     private readonly ServerConnection _connection;
     private readonly HttpClient _http;
     private readonly Action<string>? _onHostSelected;
-    private Uri? _base;
+    private readonly SemaphoreSlim _probeGate = new(1, 1);
+    private volatile Uri? _base;
+    private volatile Failure? _failure;
+
+    private sealed record Failure(DateTime At, ServerUnreachableException Error);
 
     public MiraClient(ServerConnection connection, string token, Action<string>? onHostSelected = null)
     {
@@ -71,38 +77,87 @@ public sealed class MiraClient : IDisposable
 
     public string? ActiveHost => _base?.Host;
 
-    /// <summary>Finds an address that answers with the pinned certificate (FR-UPL-003, FR-CON-001).</summary>
-    public async Task EnsureReachableAsync(CancellationToken ct)
+    /// <summary>Looks for the server again on the next call, e.g. after the user asks to refresh.</summary>
+    public void ForgetRoute()
     {
-        if (_base is not null)
+        _base = null;
+        _failure = null;
+    }
+
+    /// <summary>
+    /// Finds an address that answers with the pinned certificate (FR-UPL-003, FR-CON-001). Addresses are tried almost
+    /// together, in order of preference, so being away from home doesn't cost a timeout per home address.
+    /// </summary>
+    private async Task<Uri> EnsureReachableAsync(CancellationToken ct)
+    {
+        if (_base is { } known)
         {
-            return;
+            return known;
         }
 
-        Exception? last = null;
-        foreach (var host in _connection.HostsInOrder)
+        await _probeGate.WaitAsync(ct);
+        try
         {
-            var candidate = BuildBase(host, _connection.Port);
+            if (_base is { } found)
+            {
+                return found;
+            }
+
+            // Many thumbnails may be waiting here; they share one failure instead of each probing again.
+            if (_failure is { } failure && DateTime.UtcNow - failure.At < FailureLifetime)
+            {
+                throw new ServerUnreachableException(failure.Error.Message, failure.Error.InnerException);
+            }
+
+            var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var pending = _connection.HostsInOrder.Select((host, i) => ProbeAsync(host, i * ProbeStagger, race.Token)).ToList();
+            Exception? last = null;
+            while (pending.Count > 0)
+            {
+                var finished = await Task.WhenAny(pending);
+                pending.Remove(finished);
+                var (host, uri, error) = await finished;
+                if (uri is not null)
+                {
+                    race.Cancel();
+                    _base = uri;
+                    _failure = null;
+                    _onHostSelected?.Invoke(host);
+                    return uri;
+                }
+
+                last = error;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            var unreachable = new ServerUnreachableException(
+                $"Can't reach {_connection.ServerName}. Make sure MIRA is running on the PC and this phone is on the same network or your VPN is on.", last);
+            _failure = new Failure(DateTime.UtcNow, unreachable);
+            throw unreachable;
+        }
+        finally
+        {
+            _probeGate.Release();
+        }
+    }
+
+    private async Task<(string Host, Uri? Base, Exception? Error)> ProbeAsync(string host, TimeSpan delay, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(delay, ct);
             using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
             probe.CancelAfter(ProbeTimeout);
-            try
-            {
-                using var response = await _http.GetAsync(new Uri(candidate, "api/v1/health"), probe.Token);
-                if (response.IsSuccessStatusCode)
-                {
-                    _base = candidate;
-                    _onHostSelected?.Invoke(host);
-                    return;
-                }
-            }
-            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException && !ct.IsCancellationRequested)
-            {
-                last = ex;
-            }
+            var candidate = BuildBase(host, _connection.Port);
+            using var response = await _http.GetAsync(new Uri(candidate, "api/v1/health"), probe.Token);
+            return response.IsSuccessStatusCode
+                ? (host, candidate, null)
+                : (host, null, new HttpRequestException($"{host} answered {(int)response.StatusCode}."));
         }
-
-        throw new ServerUnreachableException(
-            $"Can't reach {_connection.ServerName}. Make sure MIRA is running on the PC and this phone is on the same network.", last);
+        catch (Exception ex)
+        {
+            return (host, null, ex); // the caller decides once every address has answered or failed
+        }
     }
 
     public Task<DeviceServerStatusDto> GetStatusAsync(CancellationToken ct) => SendAsync<DeviceServerStatusDto>(HttpMethod.Get, "server/status", null, ct);
@@ -124,7 +179,7 @@ public sealed class MiraClient : IDisposable
     public Task<UploadCompletedDto> CompleteUploadAsync(Guid id, CancellationToken ct) =>
         SendAsync<UploadCompletedDto>(HttpMethod.Post, $"uploads/{id}/complete", null, ct);
 
-    public Task<PagedResult<BackupItemDto>> ListFilesAsync(string? search, string? category, int page, int pageSize, CancellationToken ct)
+    public Task<PagedResult<BackupItemDto>> ListFilesAsync(string? search, string? category, bool media, bool byDateTaken, int page, int pageSize, CancellationToken ct)
     {
         var query = $"files?page={page}&pageSize={pageSize}";
         if (!string.IsNullOrWhiteSpace(search))
@@ -137,13 +192,22 @@ public sealed class MiraClient : IDisposable
             query += "&category=" + category;
         }
 
+        if (media)
+        {
+            query += "&media=true";
+        }
+
+        if (byDateTaken)
+        {
+            query += "&sort=Taken";
+        }
+
         return SendAsync<PagedResult<BackupItemDto>>(HttpMethod.Get, query, null, ct);
     }
 
     /// <summary>Streams a backed-up file into <paramref name="destination"/> (FR-LIB restore).</summary>
     public async Task DownloadAsync(Guid fileId, Stream destination, IProgress<long>? progress, CancellationToken ct)
     {
-        await EnsureReachableAsync(ct);
         using var response = await SendCoreAsync(HttpMethod.Get, $"files/{fileId}/download", null, HttpCompletionOption.ResponseHeadersRead, ct);
         await using var source = await response.Content.ReadAsStreamAsync(ct);
         var buffer = new byte[256 * 1024];
@@ -157,17 +221,38 @@ public sealed class MiraClient : IDisposable
         }
     }
 
+    /// <summary>A JPEG of a photo, video or document: small for the grid, or screen-sized.</summary>
+    public async Task<byte[]> GetThumbnailAsync(Guid fileId, bool preview, CancellationToken ct)
+    {
+        using var response = await SendCoreAsync(HttpMethod.Get, $"files/{fileId}/thumbnail?size={(preview ? "Preview" : "Grid")}", null,
+            HttpCompletionOption.ResponseContentRead, ct);
+        return await response.Content.ReadAsByteArrayAsync(ct);
+    }
+
+    /// <summary>Part of a backed-up file, for streaming video.</summary>
+    public async Task<byte[]> ReadRangeAsync(Guid fileId, long from, int length, CancellationToken ct)
+    {
+        using var response = await SendCoreAsync(HttpMethod.Get, $"files/{fileId}/download", null, HttpCompletionOption.ResponseContentRead, ct,
+            new RangeHeaderValue(from, from + length - 1));
+        var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+        return response.StatusCode == HttpStatusCode.PartialContent && bytes.Length == length
+            ? bytes
+            : throw new IOException("The server didn't return the requested part of the file.");
+    }
+
     private async Task<T> SendAsync<T>(HttpMethod method, string path, HttpContent? content, CancellationToken ct)
     {
-        await EnsureReachableAsync(ct);
         using var response = await SendCoreAsync(method, path, content, HttpCompletionOption.ResponseContentRead, ct);
         return await response.Content.ReadFromJsonAsync<T>(Json.Options, ct)
                ?? throw new MiraApiException(response.StatusCode, "EMPTY_RESPONSE", "The server returned an empty response.", null);
     }
 
-    private async Task<HttpResponseMessage> SendCoreAsync(HttpMethod method, string path, HttpContent? content, HttpCompletionOption completion, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendCoreAsync(HttpMethod method, string path, HttpContent? content, HttpCompletionOption completion, CancellationToken ct,
+        RangeHeaderValue? range = null)
     {
-        using var request = new HttpRequestMessage(method, new Uri(_base!, "api/v1/" + path)) { Content = content };
+        var server = await EnsureReachableAsync(ct);
+        using var request = new HttpRequestMessage(method, new Uri(server, "api/v1/" + path)) { Content = content };
+        request.Headers.Range = range;
         HttpResponseMessage response;
         try
         {

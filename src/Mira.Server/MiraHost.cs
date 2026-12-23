@@ -43,6 +43,7 @@ public sealed class MiraHost : IAsyncDisposable
     public Uri AdminBaseUri { get; private set; } = null!;
     public string AdminToken => Runtime.AdminToken;
     public DeviceApiServer DeviceApi => Runtime.DeviceApi;
+    public Updates.UpdateService Updates => Runtime.Updates;
     public StorageState Storage => Runtime.Storage;
     public MiraPaths Paths => Runtime.Paths;
     public string CertificateFingerprint => Runtime.CertificateFingerprint;
@@ -68,6 +69,7 @@ public sealed class MiraHost : IAsyncDisposable
             var certificate = _options.Certificate ?? ServerCertificate.LoadOrCreate(paths.CertificatesDirectory, _log);
             _runtime = new MiraRuntime(_options, paths, _logger, certificate, _options.AdminToken ?? Crypto.NewToken());
             _runtime.DeviceApi = new DeviceApiServer(_runtime, loggerFactory.CreateLogger("Mira.DeviceApi"));
+            _runtime.Updates = new Updates.UpdateService(_options.Updates, paths.DataDirectory, loggerFactory.CreateLogger("Mira.Updates"));
 
             var admin = AdminApiHost.Build(_runtime);
 
@@ -90,6 +92,7 @@ public sealed class MiraHost : IAsyncDisposable
             _log.LogInformation("Admin host listening on {Url}", AdminBaseUri);
 
             await _runtime.DeviceApi.StartAsync(ct);
+            _runtime.Updates.Start();
         }
         catch (Exception ex)
         {
@@ -102,6 +105,11 @@ public sealed class MiraHost : IAsyncDisposable
     /// <summary>Graceful shutdown: stop accepting devices, finish in-flight work, flush logs (FR-SRV-007).</summary>
     public async Task StopAsync(CancellationToken ct = default)
     {
+        if (_runtime?.Updates is { } updates)
+        {
+            await updates.DisposeAsync();
+        }
+
         if (_runtime?.DeviceApi is { } deviceApi)
         {
             await deviceApi.StopAsync(ct);

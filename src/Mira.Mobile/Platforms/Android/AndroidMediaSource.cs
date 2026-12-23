@@ -3,13 +3,18 @@ using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Provider;
+using System.Runtime.Versioning;
 using AndroidX.Core.Content;
 using Mira.Mobile.Core;
 using AUri = Android.Net.Uri;
 
 namespace Mira.Mobile.Platforms.Android;
 
-/// <summary>Photo and video discovery through MediaStore (FR-BKP-002). Only the shared media library is read (FR-BKP-010).</summary>
+/// <summary>
+/// Photo and video discovery through MediaStore (FR-BKP-002, FR-BKP-010), and, when the user turns on Documents and
+/// grants "All files access", a walk of shared storage for documents. The documents scan goes beyond SRS FR-BKP-010
+/// (media library only); the owner asked for it on 2026-12-05.
+/// </summary>
 public sealed class AndroidMediaSource : IMediaSource
 {
     private static Context Context => global::Android.App.Application.Context;
@@ -41,6 +46,140 @@ public sealed class AndroidMediaSource : IMediaSource
         }
 
         return items;
+    }
+
+    /// <summary>File types the documents scan picks up. Photos, videos and audio are left to their own scans.</summary>
+    private static readonly HashSet<string> DocumentExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".rtf",
+        ".txt", ".csv", ".md", ".epub",
+    };
+
+    // Android 11+: MANAGE_EXTERNAL_STORAGE ("All files access"). Android 10: READ_EXTERNAL_STORAGE with
+    // requestLegacyExternalStorage, which still allows reading by path.
+    public bool HasDocumentAccess => OperatingSystem.IsAndroidVersionAtLeast(30)
+        ? global::Android.OS.Environment.IsExternalStorageManager
+        : Granted(Manifest.Permission.ReadExternalStorage);
+
+    public async Task<bool> RequestDocumentAccessAsync()
+    {
+        if (HasDocumentAccess)
+        {
+            return true;
+        }
+
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            // Not a runtime prompt: the user flips a switch on a system screen, then comes back to MIRA.
+            MainThread.BeginInvokeOnMainThread(OpenAllFilesAccessSettings);
+            return false;
+        }
+
+        await MainThread.InvokeOnMainThreadAsync(() => Permissions.RequestAsync<Permissions.StorageRead>());
+        return HasDocumentAccess;
+    }
+
+    [SupportedOSPlatform("android30.0")]
+    private static void OpenAllFilesAccessSettings()
+    {
+        try
+        {
+            Context.StartActivity(new Intent(global::Android.Provider.Settings.ActionManageAppAllFilesAccessPermission,
+                AUri.Parse("package:" + Context.PackageName)).AddFlags(ActivityFlags.NewTask));
+        }
+        catch (ActivityNotFoundException)
+        {
+            // Some builds lack the per-app screen; the list of all apps still works.
+            Context.StartActivity(new Intent(global::Android.Provider.Settings.ActionManageAllFilesAccessPermission)
+                .AddFlags(ActivityFlags.NewTask));
+        }
+    }
+
+    public IReadOnlyList<QueueItem> ScanDocuments()
+    {
+        var items = new List<QueueItem>();
+        var root = global::Android.OS.Environment.ExternalStorageDirectory?.AbsolutePath;
+        if (!HasDocumentAccess || string.IsNullOrEmpty(root) || !Directory.Exists(root))
+        {
+            return items;
+        }
+
+        // Android/ holds other apps' private data. Download/MIRA is where MIRA restores files to, so scanning it
+        // would back restored files up again.
+        var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            Path.Combine(root, "Android"),
+            Path.Combine(root, global::Android.OS.Environment.DirectoryDownloads!, "MIRA"),
+        };
+
+        // Hidden covers dot-folders such as .thumbnails and .trash.
+        var options = new EnumerationOptions
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = false,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+        };
+        var pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.Count > 0)
+        {
+            var dir = pending.Pop();
+            try
+            {
+                foreach (var sub in Directory.EnumerateDirectories(dir, "*", options))
+                {
+                    if (!skip.Contains(sub) && new DirectoryInfo(sub).LinkTarget is null) // links could loop
+                    {
+                        pending.Push(sub);
+                    }
+                }
+
+                foreach (var path in Directory.EnumerateFiles(dir, "*", options))
+                {
+                    if (DocumentExtensions.Contains(Path.GetExtension(path)) && Describe(root, path) is { } item)
+                    {
+                        items.Add(item);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A folder that vanished or can't be listed: skip it, keep the rest.
+            }
+        }
+
+        return items;
+    }
+
+    private static QueueItem? Describe(string root, string path)
+    {
+        var info = new FileInfo(path);
+        try
+        {
+            if (info.Length == 0 || info.LinkTarget is not null)
+            {
+                return null;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null; // deleted or unreadable since the folder was listed
+        }
+
+        // The file's modified time is the best date Android keeps for it; it stands in for "created" on the server.
+        var modified = new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero);
+        return new QueueItem
+        {
+            // An edited document is a new version: it gets a new key and is backed up again.
+            SourceKey = $"fs:{Path.GetRelativePath(root, path)}:{modified.ToUnixTimeSeconds()}:{info.Length}",
+            Uri = path,
+            Name = info.Name,
+            MimeType = global::Android.Webkit.MimeTypeMap.Singleton?.GetMimeTypeFromExtension(info.Extension.TrimStart('.').ToLowerInvariant()),
+            SizeBytes = info.Length,
+            CreatedAt = modified,
+            ModifiedAt = modified,
+            Kind = MediaKind.Document,
+        };
     }
 
     public Stream Open(QueueItem item)
@@ -85,7 +224,10 @@ public sealed class AndroidMediaSource : IMediaSource
     private static void Query(AUri collection, MediaKind kind, List<QueueItem> items)
     {
         string[] projection = ["_id", "_display_name", "_size", "mime_type", "datetaken", "date_added", "date_modified"];
-        using var cursor = Context.ContentResolver!.Query(collection, projection, "is_pending = 0 AND _size > 0", null, "_id ASC");
+        // Skips what MIRA saved here from the PC (AndroidFileSaver): it is backed up already and would show twice.
+        var where = "is_pending = 0 AND _size > 0 AND (relative_path IS NULL OR relative_path NOT IN " +
+                    "('Pictures/MIRA/', 'Movies/MIRA/'))";
+        using var cursor = Context.ContentResolver!.Query(collection, projection, where, null, "_id ASC");
         if (cursor is null)
         {
             return;

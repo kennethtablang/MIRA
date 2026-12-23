@@ -7,6 +7,7 @@
     <AssemblyName>MIRA</AssemblyName>
     <RootNamespace>Mira.Desktop</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>mira.ico</ApplicationIcon>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <UiDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'ui'))</UiDir>
   </PropertyGroup>

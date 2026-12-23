@@ -7,6 +7,7 @@ using Mira.Application.Devices;
 using Mira.Application.Library;
 using Mira.Application.Storage;
 using Mira.Server.Hosting;
+using Mira.Server.Updates;
 
 namespace Mira.Server.Endpoints;
 
@@ -19,7 +20,10 @@ public sealed record AdminServerStatusDto(
     DateTime StartedAt,
     string DataDirectory,
     DeviceApiStatusDto DeviceApi,
-    StorageStatusSnapshot Storage);
+    StorageStatusSnapshot Storage,
+    UpdateStatusDto Update);
+
+public sealed record UpdateSettingsRequest(bool AutoCheck);
 
 /// <summary>Pairing session plus the QR payload the mobile app scans (FR-AUT-002/003).</summary>
 public sealed record PairingCreatedDto(Guid Id, string Code, DateTime ExpiresAt, string QrPayload, ConnectionInfoDto Connection);
@@ -48,6 +52,23 @@ internal static class AdminEndpoints
         {
             await runtime.DeviceApi.RestartAsync(ct);
             return TypedResults.Ok(BuildStatus(runtime));
+        });
+
+        var updates = admin.MapGroup("/updates").WithTags("Updates");
+        updates.MapPost("/check", async (MiraRuntime runtime, CancellationToken ct) =>
+        {
+            await runtime.Updates.CheckAsync(manual: true, ct);
+            return TypedResults.Ok(runtime.Updates.Status);
+        });
+        updates.MapPost("/install", (MiraRuntime runtime) =>
+        {
+            runtime.Updates.BeginInstall();
+            return TypedResults.Ok(runtime.Updates.Status);
+        });
+        updates.MapPut("/settings", (UpdateSettingsRequest request, MiraRuntime runtime) =>
+        {
+            runtime.Updates.SetAutoCheck(request.AutoCheck);
+            return TypedResults.Ok(runtime.Updates.Status);
         });
 
         var storage = admin.MapGroup("/storage").WithTags("Storage");
@@ -100,7 +121,8 @@ internal static class AdminEndpoints
             runtime.StartedAt,
             runtime.Paths.DataDirectory,
             new DeviceApiStatusDto(api.State, api.Port, api.Error, api.StartedAt, Connection(runtime)),
-            runtime.Storage.Current);
+            runtime.Storage.Current,
+            runtime.Updates.Status);
     }
 
     private static ConnectionInfoDto Connection(MiraRuntime runtime) => new(

@@ -16,7 +16,12 @@ public enum MediaKind
 {
     Photo = 0,
     Video = 1,
+
+    /// <summary>A private copy made by manual import or the share target; deleted once it's backed up.</summary>
     File = 2,
+
+    /// <summary>A document found in shared storage by the documents scan. Read in place, never deleted.</summary>
+    Document = 3,
 }
 
 public sealed class QueueItem
@@ -26,7 +31,7 @@ public sealed class QueueItem
     /// <summary>Identity of this version of the source file; doubles as the server idempotency key.</summary>
     public required string SourceKey { get; init; }
 
-    /// <summary>content:// URI for MediaStore items, or an absolute path for imported files.</summary>
+    /// <summary>content:// URI for MediaStore items, or an absolute path for imported files and documents.</summary>
     public required string Uri { get; init; }
 
     public required string Name { get; init; }
@@ -112,24 +117,24 @@ public sealed class UploadQueue
     }
 
     /// <summary>Next item to upload: oldest pending first, skipping kinds the user has excluded.</summary>
-    public Task<QueueItem?> NextPendingAsync(bool photos, bool videos, CancellationToken ct = default) =>
+    public Task<QueueItem?> NextPendingAsync(bool photos, bool videos, bool documents, CancellationToken ct = default) =>
         QuerySingleAsync($"""
-            SELECT * FROM queue WHERE status = 0
-              AND (kind = 2 OR (kind = 0 AND {(photos ? 1 : 0)} = 1) OR (kind = 1 AND {(videos ? 1 : 0)} = 1))
+            SELECT * FROM queue WHERE status = 0 AND {KindFilter(photos, videos, documents)}
             ORDER BY created_at IS NULL, created_at, id LIMIT 1
             """, ct);
 
+    /// <summary>Imported files always go; the other kinds only while their setting is on.</summary>
+    private static string KindFilter(bool photos, bool videos, bool documents) =>
+        $"(kind = 2 OR (kind = 0 AND {(photos ? 1 : 0)} = 1) OR (kind = 1 AND {(videos ? 1 : 0)} = 1) OR (kind = 3 AND {(documents ? 1 : 0)} = 1))";
+
     /// <summary>How many items <see cref="NextPendingAsync"/> would hand out, with the same kind filter.</summary>
-    public async Task<int> CountPendingAsync(bool photos, bool videos, CancellationToken ct = default)
+    public async Task<int> CountPendingAsync(bool photos, bool videos, bool documents, CancellationToken ct = default)
     {
         var count = 0;
         await WithConnectionAsync(async db =>
         {
             await using var cmd = db.CreateCommand();
-            cmd.CommandText = $"""
-                SELECT COUNT(*) FROM queue WHERE status = 0
-                  AND (kind = 2 OR (kind = 0 AND {(photos ? 1 : 0)} = 1) OR (kind = 1 AND {(videos ? 1 : 0)} = 1))
-                """;
+            cmd.CommandText = $"SELECT COUNT(*) FROM queue WHERE status = 0 AND {KindFilter(photos, videos, documents)}";
             count = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
         }, ct);
         return count;

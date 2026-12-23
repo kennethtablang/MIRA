@@ -30,6 +30,9 @@ internal static class LibraryEndpoints
             return TypedResults.PhysicalFile(download.FullPath, download.MimeType, download.DownloadName, enableRangeProcessing: true);
         });
 
+        files.MapGet("/{fileId:guid}/thumbnail", async (Guid fileId, ThumbnailSize? size, ClaimsPrincipal user, LibraryService library, CancellationToken ct) =>
+            TypedResults.Bytes(await library.GetThumbnailAsync(fileId, size ?? ThumbnailSize.Grid, user.DeviceRestriction(), ct), "image/jpeg"));
+
         group.MapGet("/backup/history", async (Guid? deviceId, int? page, int? pageSize, ClaimsPrincipal user, LibraryService library, CancellationToken ct) =>
                 TypedResults.Ok(await library.ListHistoryAsync(user.DeviceRestriction() ?? deviceId, page ?? 1, pageSize ?? 50, ct)))
             .WithTags("History");

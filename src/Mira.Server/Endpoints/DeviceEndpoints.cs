@@ -24,7 +24,12 @@ public sealed record DeviceServerStatusDto(
     string DeviceName,
     bool AcceptingUploads,
     DeviceStorageStatusDto Storage,
-    UploadLimitsDto Limits);
+    UploadLimitsDto Limits,
+    /// <summary>
+    /// Where this computer can be reached now, including a private VPN such as Tailscale. Phones remember these, so
+    /// one paired at home before the VPN was installed can still connect from elsewhere (SRS Phase 5).
+    /// </summary>
+    IReadOnlyList<string> Addresses);
 
 internal static class DeviceEndpoints
 {
@@ -50,7 +55,8 @@ internal static class DeviceEndpoints
                     s.IsAvailable,
                     new DeviceStorageStatusDto(s.IsAvailable, s.Availability,
                         s.IsAvailable ? "Storage is available." : "The server's storage drive is unavailable. Uploads will resume when it is reconnected."),
-                    new UploadLimitsDto(uploads.Value.ChunkSizeBytes, uploads.Value.MaxFileSizeBytes)));
+                    new UploadLimitsDto(uploads.Value.ChunkSizeBytes, uploads.Value.MaxFileSizeBytes),
+                    NetworkInfo.GetReachableAddresses()));
             })
             .WithTags("Server");
 

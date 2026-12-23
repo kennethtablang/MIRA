@@ -23,11 +23,16 @@ public partial class HomePage : HudPage
     private string _pendingCount = "0", _pendingSize = "", _lastBackup = "never", _completedCount = "0", _attentionCount = "0", _pauseText = "PAUSE ALL";
     private Color _linkColor = Idle, _noticeColor = Idle, _attentionColor = Idle;
     private double _activityProgress;
-    private bool _hasPaused;
+    private bool _hasPaused, _hasUpdate;
+    private string _updateText = "";
+    private readonly AppUpdater _updater;
+    private readonly UpdateActions _updateActions;
 
     public HomePage(AppSettings settings, UploadQueue queue, BackupEngine engine, IMediaSource media, IBackupScheduler scheduler,
-        IBackupNotifications notifications)
+        IBackupNotifications notifications, AppUpdater updater, UpdateActions updateActions)
     {
+        _updater = updater;
+        _updateActions = updateActions;
         _notifications = notifications;
         _settings = settings;
         _queue = queue;
@@ -38,6 +43,8 @@ public partial class HomePage : HudPage
     }
 
     public bool IsPaired { get => _isPaired; set { if (Set(ref _isPaired, value)) OnPropertyChanged(nameof(IsUnpaired)); } }
+    public bool HasUpdate { get => _hasUpdate; set => Set(ref _hasUpdate, value); }
+    public string UpdateText { get => _updateText; set => Set(ref _updateText, value); }
     public bool IsUnpaired => !_isPaired;
     public bool IsRunning { get => _isRunning; set { if (Set(ref _isRunning, value)) OnPropertyChanged(nameof(IsIdle)); } }
     public bool IsIdle => !_isRunning;
@@ -100,6 +107,7 @@ public partial class HomePage : HudPage
         _engine.StateChanged += OnEngineState;
         _queue.Changed += RequestRefresh;
         _settings.Changed += RequestRefresh;
+        _updater.Changed += RequestRefresh;
     }
 
     protected override void Unsubscribe()
@@ -107,12 +115,16 @@ public partial class HomePage : HudPage
         _engine.StateChanged -= OnEngineState;
         _queue.Changed -= RequestRefresh;
         _settings.Changed -= RequestRefresh;
+        _updater.Changed -= RequestRefresh;
     }
 
     private void OnEngineState(EngineState _) => RequestRefresh();
 
     protected override async Task RefreshAsync()
     {
+        HasUpdate = _updater.Available is not null;
+        UpdateText = _updater.Available is { } update ? UpdateActions.Describe(update) : "";
+
         var connection = _settings.Connection;
         IsPaired = connection is not null;
         BackupEnabled = _settings.BackupEnabled;
@@ -161,6 +173,8 @@ public partial class HomePage : HudPage
         _hasPaused = summary.Paused > 0;
         PauseText = _hasPaused ? "RESUME" : "PAUSE ALL";
     }
+
+    private async void OnUpdateClicked(object? sender, EventArgs e) => await _updateActions.InstallAsync(this, Downloads);
 
     private async void OnPairClicked(object? sender, EventArgs e) => await Shell.Current.GoToAsync("pair");
 

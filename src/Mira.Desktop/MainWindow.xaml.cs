@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private Action? _secondaryAction;
     private bool _readyToClose;
     private bool _stopping;
+    private bool _updating;
     private Uri? _uiOrigin;
 
     internal MainWindow(MiraHost host, DesktopLaunch launch)
@@ -188,9 +189,33 @@ public partial class MainWindow : Window
 
         _host.DeviceApi.StatusChanged += _ => Dispatcher.InvokeAsync(UpdateTitle);
         _host.Storage.Changed += (_, _) => Dispatcher.InvokeAsync(UpdateTitle);
+        _host.Updates.ReadyToInstall += staged => Dispatcher.InvokeAsync(() => InstallUpdate(staged));
         UpdateTitle();
 
         await InitializeWebViewAsync();
+    }
+
+    /// <summary>The new version installs itself: it waits for this process to close, replaces the files and starts MIRA.</summary>
+    private void InstallUpdate(string stagedDirectory)
+    {
+        if (_stopping)
+        {
+            return;
+        }
+
+        try
+        {
+            UpdateRunner.Launch(stagedDirectory, _launch.ExeDirectory);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or System.IO.IOException)
+        {
+            _host.Logger?.LogError(ex, "The update installer could not be started");
+            _host.Updates.ReportInstallFailure($"The update could not be started: {ex.Message}");
+            return;
+        }
+
+        _updating = true;
+        Close();
     }
 
     private async Task InitializeWebViewAsync()
@@ -312,7 +337,9 @@ public partial class MainWindow : Window
 
         _stopping = true;
         WebView.Visibility = Visibility.Collapsed;
-        ShowOverlay("Stopping…", "Finishing in-progress work and shutting down the server. Phones will keep their pending backups until MIRA runs again.");
+        ShowOverlay(_updating ? "Updating…" : "Stopping…", _updating
+            ? "MIRA is closing to install the new version and will open again by itself. Phones continue their backups afterwards."
+            : "Finishing in-progress work and shutting down the server. Phones will keep their pending backups until MIRA runs again.");
         try
         {
             await _host.StopAsync();

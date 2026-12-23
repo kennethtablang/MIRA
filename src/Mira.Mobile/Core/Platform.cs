@@ -12,8 +12,27 @@ public interface IMediaSource
     /// <summary>All photos and/or videos currently in the shared media library.</summary>
     IReadOnlyList<QueueItem> Scan(bool photos, bool videos);
 
+    /// <summary>True when the app may read documents anywhere in shared storage ("All files access").</summary>
+    bool HasDocumentAccess { get; }
+
+    /// <summary>
+    /// Asks for document access. On Android 11+ this opens the system "All files access" screen, so the answer
+    /// is only known when the user comes back; the return value is the access at the time of the call.
+    /// </summary>
+    Task<bool> RequestDocumentAccessAsync();
+
+    /// <summary>Documents (PDF, Office, text, e-books) in shared storage. Empty without document access.</summary>
+    IReadOnlyList<QueueItem> ScanDocuments();
+
     /// <summary>Opens the original bytes. Throws <see cref="FileNotFoundException"/> if the file no longer exists.</summary>
     Stream Open(QueueItem item);
+}
+
+/// <summary>The system file picker (FR-BKP-006).</summary>
+public interface IDocumentPicker
+{
+    /// <summary>Lets the user choose any number of files. Empty if they cancel.</summary>
+    Task<IReadOnlyList<ImportSource>> PickAsync();
 }
 
 /// <summary>Device state that decides whether backup may run now (FR-UPL-012/013).</summary>
@@ -44,6 +63,12 @@ public interface IFileSaver
 {
     /// <summary>Creates a file in Downloads/MIRA and returns a stream plus a commit callback that makes it visible.</summary>
     (Stream Stream, Func<bool, Task> Finish) CreateDownload(string fileName, string mimeType);
+}
+
+/// <summary>Plays a backed-up video straight from the PC.</summary>
+public interface IVideoPlayer
+{
+    void Play(BackupItemDto item);
 }
 
 /// <summary>Backup progress and completion notifications.</summary>

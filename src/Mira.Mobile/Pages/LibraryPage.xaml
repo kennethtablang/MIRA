@@ -2,7 +2,9 @@
 <pages:HudPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
                xmlns:pages="clr-namespace:Mira.Mobile.Pages"
+               xmlns:hud="clr-namespace:Mira.Mobile.Hud"
                x:Class="Mira.Mobile.Pages.LibraryPage"
+               x:Name="Root"
                x:DataType="pages:LibraryPage"
                Title="Library">
   <Grid RowDefinitions="Auto,Auto,Auto,*" Padding="16,20,16,12" RowSpacing="10">
@@ -14,13 +16,46 @@
     <SearchBar Grid.Row="1" Placeholder="Search file names" Text="{Binding Search}" SearchButtonPressed="OnSearch" />
 
     <Grid Grid.Row="2" ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
-      <Button Grid.Column="0" Text="ALL" Clicked="OnCategoryClicked" CommandParameter="" BackgroundColor="{Binding AllColor}" Padding="4,8" FontSize="11" />
-      <Button Grid.Column="1" Text="PHOTOS" Clicked="OnCategoryClicked" CommandParameter="Photo" BackgroundColor="{Binding PhotoColor}" Padding="4,8" FontSize="11" />
-      <Button Grid.Column="2" Text="VIDEOS" Clicked="OnCategoryClicked" CommandParameter="Video" BackgroundColor="{Binding VideoColor}" Padding="4,8" FontSize="11" />
-      <Button Grid.Column="3" Text="DOCS" Clicked="OnCategoryClicked" CommandParameter="Document" BackgroundColor="{Binding DocColor}" Padding="4,8" FontSize="11" />
+      <Button Grid.Column="0" Text="GALLERY" Clicked="OnFilterClicked" CommandParameter="Gallery" BackgroundColor="{Binding GalleryColor}" Padding="2,8" FontSize="11" CharacterSpacing="0.5" />
+      <Button Grid.Column="1" Text="VIDEOS" Clicked="OnFilterClicked" CommandParameter="Video" BackgroundColor="{Binding VideoColor}" Padding="2,8" FontSize="11" CharacterSpacing="0.5" />
+      <Button Grid.Column="2" Text="DOCS" Clicked="OnFilterClicked" CommandParameter="Document" BackgroundColor="{Binding DocColor}" Padding="2,8" FontSize="11" CharacterSpacing="0.5" />
+      <Button Grid.Column="3" Text="ALL" Clicked="OnFilterClicked" CommandParameter="All" BackgroundColor="{Binding AllColor}" Padding="2,8" FontSize="11" CharacterSpacing="0.5" />
     </Grid>
 
-    <RefreshView Grid.Row="3" IsRefreshing="{Binding IsLoading}" Command="{Binding ReloadCommand}">
+    <!-- Photos and videos, newest first, grouped by day -->
+    <RefreshView Grid.Row="3" IsRefreshing="{Binding IsLoading}" Command="{Binding ReloadCommand}" IsVisible="{Binding IsGallery}">
+      <CollectionView ItemsSource="{Binding Days}" IsGrouped="True" SelectionMode="None" ItemSizingStrategy="MeasureAllItems"
+                      RemainingItemsThreshold="24" RemainingItemsThresholdReached="OnLoadMore">
+        <CollectionView.EmptyView>
+          <Label Text="{Binding EmptyText}" Style="{StaticResource Muted}" HorizontalTextAlignment="Center" Margin="0,40" />
+        </CollectionView.EmptyView>
+        <CollectionView.ItemsLayout>
+          <GridItemsLayout Orientation="Vertical" Span="3" HorizontalItemSpacing="4" VerticalItemSpacing="4" />
+        </CollectionView.ItemsLayout>
+        <CollectionView.GroupHeaderTemplate>
+          <DataTemplate x:DataType="pages:LibraryDay">
+            <Label Text="{Binding Title}" Style="{StaticResource Eyebrow}" Padding="0,12,0,6" />
+          </DataTemplate>
+        </CollectionView.GroupHeaderTemplate>
+        <CollectionView.ItemTemplate>
+          <DataTemplate x:DataType="pages:LibraryRow">
+            <Grid HeightRequest="{Binding CellSize, Source={x:Reference Root}, x:DataType=pages:LibraryPage}" BackgroundColor="{StaticResource VoidRaised}"
+                  SemanticProperties.Description="{Binding Item.Name}">
+              <Grid.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnTileTapped" CommandParameter="{Binding .}" />
+              </Grid.GestureRecognizers>
+              <Label Text="{Binding Badge}" Style="{StaticResource Mono}" TextColor="{StaticResource Text3}" HorizontalOptions="Center" VerticalOptions="Center" />
+              <Image Source="{Binding Thumbnail}" Aspect="AspectFill" />
+              <Label Text="▶" IsVisible="{Binding IsVideo}" FontSize="12" TextColor="White" BackgroundColor="#99000000" Padding="6,2"
+                     HorizontalOptions="End" VerticalOptions="Start" Margin="4" />
+            </Grid>
+          </DataTemplate>
+        </CollectionView.ItemTemplate>
+      </CollectionView>
+    </RefreshView>
+
+    <!-- Documents and everything else -->
+    <RefreshView Grid.Row="3" IsRefreshing="{Binding IsLoading}" Command="{Binding ReloadCommand}" IsVisible="{Binding IsList}">
       <CollectionView ItemsSource="{Binding Items}" SelectionMode="None" RemainingItemsThreshold="10" RemainingItemsThresholdReached="OnLoadMore">
         <CollectionView.EmptyView>
           <Label Text="{Binding EmptyText}" Style="{StaticResource Muted}" HorizontalTextAlignment="Center" Margin="0,40" />
@@ -47,13 +82,6 @@
       </CollectionView>
     </RefreshView>
 
-    <!-- Download progress overlay -->
-    <Border Grid.Row="3" Style="{StaticResource Panel}" BackgroundColor="#E6050C14" VerticalOptions="End" IsVisible="{Binding IsDownloading}">
-      <VerticalStackLayout Spacing="6">
-        <Label Text="{Binding DownloadTitle}" FontFamily="{StaticResource FontBodyBold}" LineBreakMode="MiddleTruncation" />
-        <ProgressBar Progress="{Binding DownloadProgress}" HeightRequest="6" />
-        <Button Text="CANCEL" Clicked="OnCancelDownload" />
-      </VerticalStackLayout>
-    </Border>
+    <hud:DownloadPanel x:Name="Downloads" Grid.Row="3" VerticalOptions="End" />
   </Grid>
 </pages:HudPage>

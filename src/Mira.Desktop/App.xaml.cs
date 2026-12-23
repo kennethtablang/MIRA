@@ -16,6 +16,12 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
         DispatcherUnhandledException += OnUnhandledException;
 
+        if (UpdateRunner.TryParse(e.Args, out var installDirectory, out var processId))
+        {
+            _ = UpdateRunner.RunAsync(this, installDirectory, processId);
+            return;
+        }
+
         DesktopLaunch launch;
         try
         {

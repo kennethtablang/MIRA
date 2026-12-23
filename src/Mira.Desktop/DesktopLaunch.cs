@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using Mira.Server;
+using Mira.Server.Updates;
 
 namespace Mira.Desktop;
 
@@ -94,6 +95,13 @@ internal sealed class DesktopLaunch
         UiRootPath = UiRoot,
         UiDevServerOrigin = DevUiUrl is null ? null : new Uri(DevUiUrl).GetLeftPart(UriPartial.Authority),
         EnableApiDocs = IsDevelopment,
+        // A development build must not replace its own output folder. The feed override is for testing the updater;
+        // packages from it still have to be signed with the release key.
+        Updates = IsDevelopment ? null : new UpdateOptions
+        {
+            InstallDirectory = Path.TrimEndingDirectorySeparator(ExeDirectory),
+            Releases = NullIfEmpty(Environment.GetEnvironmentVariable("MIRA_UPDATE_FEED")) ?? Mira.Updates.UpdateFeed.DefaultReleases,
+        },
         // Development only: a fixed admin token lets scripts and Swagger call the admin API.
         AdminToken = IsDevelopment ? NullIfEmpty(Environment.GetEnvironmentVariable("MIRA_DEV_ADMIN_TOKEN")) : null,
     };

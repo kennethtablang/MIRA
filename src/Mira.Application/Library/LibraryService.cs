@@ -14,7 +14,28 @@ public sealed record FileQuery(
     DateTime? To = null,
     string? Search = null,
     int Page = 1,
-    int PageSize = 50);
+    int PageSize = 50,
+    /// <summary>True: photos and videos only (the phone's gallery).</summary>
+    bool? Media = null,
+    FileSort? Sort = null);
+
+public enum FileSort
+{
+    /// <summary>Newest backup first (the default).</summary>
+    Uploaded = 0,
+
+    /// <summary>Newest photo first, by the date it was taken.</summary>
+    Taken = 1,
+}
+
+public enum ThumbnailSize
+{
+    /// <summary>For a gallery grid.</summary>
+    Grid = 0,
+
+    /// <summary>For one photo filling a phone screen, with room to zoom.</summary>
+    Preview = 1,
+}
 
 public sealed record BackupItemDto(
     Guid BackupId,
@@ -60,7 +81,7 @@ public sealed record LibraryStatsDto(int FileCount, long TotalBytes, int BackupC
 /// Browsing, search, download and history (SRS §3.7, §3.9). When <c>restrictToDevice</c> is set
 /// (device API callers), results are limited to that device's own backups (FR-MGT-001, FR-MGT-008).
 /// </summary>
-public sealed class LibraryService(IMiraDbContext db, StorageService storage, ILogger<LibraryService> logger)
+public sealed class LibraryService(IMiraDbContext db, StorageService storage, IThumbnailRenderer thumbnails, ILogger<LibraryService> logger)
 {
     public async Task<PagedResult<BackupItemDto>> ListBackupsAsync(FileQuery query, Guid? restrictToDevice, CancellationToken ct)
     {
@@ -76,6 +97,11 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IL
         if (query.Category is not null)
         {
             q = q.Where(b => b.Category == query.Category);
+        }
+
+        if (query.Media == true)
+        {
+            q = q.Where(b => b.Category == FileCategory.Photo || b.Category == FileCategory.Video);
         }
 
         if (query.From is not null)
@@ -101,8 +127,10 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IL
         }
 
         var total = await q.CountAsync(ct);
-        var items = await q
-            .OrderByDescending(b => b.UploadedAt).ThenBy(b => b.Id)
+        var ordered = query.Sort == FileSort.Taken
+            ? q.OrderByDescending(b => b.OriginalCreatedAt ?? b.UploadedAt)
+            : q.OrderByDescending(b => b.UploadedAt);
+        var items = await ordered.ThenBy(b => b.Id)
             .Skip(page.Skip).Take(page.SafePageSize)
             .Select(b => new BackupItemDto(
                 b.Id, b.StoredFileId, b.OriginalName, b.StoredFile.SizeBytes, b.MimeType, b.Category,
@@ -132,7 +160,53 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IL
     }
 
     /// <summary>Authorizes and locates a file for download, verifying it exists first (FR-MGT-006/007/008).</summary>
-    public async Task<FileDownload> OpenDownloadAsync(Guid fileId, Guid? restrictToDevice, CancellationToken ct)
+    public async Task<FileDownload> OpenDownloadAsync(Guid fileId, Guid? restrictToDevice, CancellationToken ct) =>
+        (await LocateAsync(fileId, restrictToDevice, ct)).File;
+
+    /// <summary>
+    /// A JPEG of the file, made on first request and then kept on the storage drive. Same access rules as a download.
+    /// </summary>
+    public async Task<byte[]> GetThumbnailAsync(Guid fileId, ThumbnailSize size, Guid? restrictToDevice, CancellationToken ct)
+    {
+        var (file, destination) = await LocateAsync(fileId, restrictToDevice, ct);
+        var name = fileId.ToString("N");
+        var cached = Path.Combine(destination.ThumbnailsPath, name[..2], $"{name}-{size.ToString().ToLowerInvariant()}.jpg");
+        try
+        {
+            return await File.ReadAllBytesAsync(cached, ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Not made yet, or unreadable: make it now.
+        }
+
+        var image = await thumbnails.RenderJpegAsync(file.FullPath, size == ThumbnailSize.Grid ? 512 : 2048, ct)
+                    ?? throw MiraException.NotFound(ErrorCodes.ThumbnailUnavailable, "The server can't make a preview of this file.");
+
+        var temp = $"{cached}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
+            await File.WriteAllBytesAsync(temp, image, ct);
+            File.Move(temp, cached, overwrite: true); // never leaves a half-written image under the final name
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A full or read-only drive only costs the cache; the caller still gets the image.
+            logger.LogDebug("Could not cache the thumbnail of {FileId}: {Message}", fileId, ex.Message);
+            try
+            {
+                File.Delete(temp);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return image;
+    }
+
+    private async Task<(FileDownload File, ResolvedDestination Destination)> LocateAsync(Guid fileId, Guid? restrictToDevice, CancellationToken ct)
     {
         var file = await db.StoredFiles.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fileId, ct);
         string? name = file?.OriginalName;
@@ -167,7 +241,7 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IL
             throw MiraException.NotFound(ErrorCodes.FileNotFound, "The file is recorded but is missing from the storage drive.");
         }
 
-        return new FileDownload(path, file.MimeType, name, file.SizeBytes);
+        return (new FileDownload(path, file.MimeType, name, file.SizeBytes), destination);
     }
 
     public async Task<PagedResult<HistoryItemDto>> ListHistoryAsync(Guid? deviceId, int pageNumber, int pageSize, CancellationToken ct)

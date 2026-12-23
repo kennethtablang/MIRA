@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-  <!-- Backups never leave the LAN/VPN; nothing is sent to third parties (SRS §4.7). allowBackup is off so the
+  <!-- Backups never leave the LAN/VPN; nothing is sent to third parties (SRS §4.7). The only other
+       connection is the update check, which downloads release information from GitHub and can be turned off. allowBackup is off so the
        device token (Keystore-encrypted) is never copied into cloud backups. -->
   <application android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules"
                android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true"
-               android:label="MIRA" />
+               android:label="MIRA" android:requestLegacyExternalStorage="true" />
 
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -14,11 +15,18 @@
   <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
   <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+  <!-- Documents scan, only when the user turns on Documents (Android 11+ "All files access"; granted on a system
+       screen, never automatically). Fine for the sideloaded APK; Google Play allows it only for a few app types.
+       requestLegacyExternalStorage lets Android 10 read documents by path with READ_EXTERNAL_STORAGE. -->
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
   <!-- Unredacted originals: without this Android strips GPS data from photos (FR-BKP-008). -->
   <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
 
   <!-- Upload progress and "pair again" alerts. Android 13+ asks the user; MIRA asks once, after pairing. -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <!-- In-app updates: lets MIRA hand a new version to Android's installer, once the user allows it. -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
   <!-- WorkManager reschedules backups after a reboot. -->
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

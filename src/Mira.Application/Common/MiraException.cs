@@ -20,6 +20,7 @@ public static class ErrorCodes
     public const string ChunkHashMismatch = "CHUNK_HASH_MISMATCH";
     public const string FileHashMismatch = "FILE_HASH_MISMATCH";
     public const string FileNotFound = "FILE_NOT_FOUND";
+    public const string ThumbnailUnavailable = "THUMBNAIL_UNAVAILABLE";
     public const string InvalidFile = "INVALID_FILE";
     public const string ValidationFailed = "VALIDATION_FAILED";
     public const string Unauthorized = "UNAUTHORIZED";

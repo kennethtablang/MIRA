@@ -29,7 +29,7 @@ namespace Mira.Mobile.Platforms.Android;
     ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout |
                            ConfigChanges.SmallestScreenSize | ConfigChanges.Density | ConfigChanges.KeyboardHidden | ConfigChanges.Keyboard)]
 [IntentFilter([Intent.ActionSend, Intent.ActionSendMultiple], Categories = [Intent.CategoryDefault],
-    DataMimeTypes = ["image/*", "video/*", "audio/*", "application/*"])]
+    DataMimeTypes = ["image/*", "video/*", "audio/*", "application/*", "text/*"])]
 public sealed class ShareActivity : Activity
 {
     private static readonly AColor Cyan = AColor.ParseColor("#00E5FF");
@@ -228,14 +228,12 @@ public sealed class ShareActivity : Activity
         {
             // Only content:// shares from other apps. A file:// or MIRA-owned URI could point the app at its own
             // private files (the classic share-target confused-deputy bug), so those are refused.
-            if (uri.Scheme != ContentResolver.SchemeContent ||
-                uri.Authority is not { } authority ||
-                authority.StartsWith(PackageName!, StringComparison.OrdinalIgnoreCase))
+            if (!IsForeignContentUri(uri))
             {
                 continue;
             }
 
-            var (name, size) = Describe(resolver, uri);
+            var (name, size) = ContentFiles.Describe(resolver, uri);
             var mime = resolver.GetType(uri) ?? (intent?.Type is { } t && !t.Contains('*') ? t : null);
             sources.Add(new ImportSource(name ?? uri.LastPathSegment ?? "shared-file", mime, size,
                 () => Task.FromResult(resolver.OpenInputStream(uri) ?? throw new FileNotFoundException(name))));
@@ -244,24 +242,32 @@ public sealed class ShareActivity : Activity
         return sources;
     }
 
-    private static (string? Name, long? Size) Describe(ContentResolver resolver, AUri uri)
+    /// <summary>
+    /// True for a content:// URI served by another app's provider. Android accepts a user-id prefix in the authority
+    /// ("content://0@app.mira.mobile.fileProvider/…") and still routes it to the named provider, so cross-user
+    /// authorities are refused outright, and the provider is resolved to check which package actually owns it.
+    /// </summary>
+    private bool IsForeignContentUri(AUri uri)
     {
+        if (uri.Scheme != ContentResolver.SchemeContent || uri.Authority is not { Length: > 0 } authority || authority.Contains('@'))
+        {
+            return false;
+        }
+
+        if (authority.StartsWith(PackageName!, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
         try
         {
-            using var cursor = resolver.Query(uri, [IOpenableColumns.DisplayName, IOpenableColumns.Size], null, null, null);
-            if (cursor is null || !cursor.MoveToFirst())
-            {
-                return (null, null);
-            }
-
-            var nameIndex = cursor.GetColumnIndex(IOpenableColumns.DisplayName);
-            var sizeIndex = cursor.GetColumnIndex(IOpenableColumns.Size);
-            return (nameIndex >= 0 && !cursor.IsNull(nameIndex) ? cursor.GetString(nameIndex) : null,
-                sizeIndex >= 0 && !cursor.IsNull(sizeIndex) ? cursor.GetLong(sizeIndex) : null);
+            // Null means the provider isn't visible to MIRA; opening it would fail anyway, and it can't be MIRA's own.
+            var provider = PackageManager!.ResolveContentProvider(authority, 0);
+            return provider?.PackageName != PackageName;
         }
         catch (Java.Lang.Exception)
         {
-            return (null, null); // some providers reject the query but still allow reading
+            return false;
         }
     }
 

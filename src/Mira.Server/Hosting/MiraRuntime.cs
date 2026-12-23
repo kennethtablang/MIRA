@@ -35,6 +35,7 @@ internal sealed class MiraRuntime(MiraHostOptions options, MiraPaths paths, Seri
     public TimeProvider Clock { get; } = TimeProvider.System;
     public DateTime StartedAt { get; } = DateTime.UtcNow;
     public DeviceApiServer DeviceApi { get; set; } = null!;
+    public Updates.UpdateService Updates { get; set; } = null!;
 
     /// <summary>Registrations common to every host.</summary>
     public void AddCoreServices(IServiceCollection services)

@@ -308,6 +308,108 @@ public sealed class ServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Gallery_lists_only_photos_and_videos_by_date_taken()
+    {
+        await _host.ConfigureDestinationAsync();
+        var (device, _) = await _host.PairDeviceAsync();
+        var day = new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+        await UploadAsync(device, "newest.jpg", RandomBytes(100), day.AddDays(2));
+        await UploadAsync(device, "oldest.jpg", RandomBytes(100), day);
+        await UploadAsync(device, "middle.mp4", RandomBytes(100), day.AddDays(1));
+        await UploadAsync(device, "report.pdf", RandomBytes(100), day.AddDays(3));
+
+        var gallery = await ReadAsync<PagedResult<BackupItemDto>>(await device.GetAsync("/api/v1/files?media=true&sort=Taken"));
+        Assert.Equal(["newest.jpg", "middle.mp4", "oldest.jpg"], gallery.Items.Select(i => i.Name));
+        Assert.Equal(3, gallery.TotalCount);
+
+        var all = await ReadAsync<PagedResult<BackupItemDto>>(await device.GetAsync("/api/v1/files"));
+        Assert.Equal("report.pdf", all.Items[0].Name); // default order is unchanged: latest backup first
+        Assert.Equal(4, all.TotalCount);
+    }
+
+    [Fact]
+    public async Task Thumbnails_are_upright_cached_and_private()
+    {
+        await _host.ConfigureDestinationAsync();
+        var (phone, _) = await _host.PairDeviceAsync("Phone");
+        var (tablet, _) = await _host.PairDeviceAsync("Tablet");
+        var photo = await UploadAsync(phone, "sideways.jpg", SidewaysJpeg(3000, 1500));
+        var url = $"/api/v1/files/{photo.FileId}/thumbnail";
+
+        foreach (var (query, longest) in new[] { ("", 512), ("?size=Preview", 2048) })
+        {
+            using var response = await phone.GetAsync(url + query);
+            await EnsureSuccess(response);
+            Assert.Equal("image/jpeg", response.Content.Headers.ContentType?.MediaType);
+            using var image = System.Drawing.Image.FromStream(await response.Content.ReadAsStreamAsync());
+            Assert.Equal(longest, image.Height); // stored 3000x1500 with "rotate 90", so it must come back as portrait
+            Assert.Equal(longest / 2, image.Width);
+        }
+
+        var cache = Directory.GetFiles(Path.Combine(_host.DestinationRoot, ".mira", "thumbnails"), "*", SearchOption.AllDirectories);
+        Assert.Equal(2, cache.Length);
+        Assert.Equal(await File.ReadAllBytesAsync(cache.Single(f => f.EndsWith("-grid.jpg"))), await phone.GetByteArrayAsync(url));
+
+        await ReadProblemAsync(await tablet.GetAsync(url), HttpStatusCode.NotFound);
+
+        var broken = await UploadAsync(phone, "broken.jpg", RandomBytes(500));
+        var problem = await ReadProblemAsync(await phone.GetAsync($"/api/v1/files/{broken.FileId}/thumbnail"), HttpStatusCode.NotFound);
+        Assert.Equal("THUMBNAIL_UNAVAILABLE", problem.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Thumbnails_never_follow_links_to_other_files()
+    {
+        await _host.ConfigureDestinationAsync();
+        var (phone, _) = await _host.PairDeviceAsync();
+        var secret = Path.Combine(_host.Root, "secret.jpg");
+        await File.WriteAllBytesAsync(secret, SidewaysJpeg(800, 400));
+
+        // A real shortcut to a picture outside the library, uploaded as if it were a backup.
+        var shortcut = Path.Combine(_host.Root, "made.lnk");
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        var link = shell.CreateShortcut(shortcut);
+        link.TargetPath = secret;
+        link.Save();
+
+        var uploaded = await UploadAsync(phone, "holiday.lnk", await File.ReadAllBytesAsync(shortcut));
+        var problem = await ReadProblemAsync(await phone.GetAsync($"/api/v1/files/{uploaded.FileId}/thumbnail"), HttpStatusCode.NotFound);
+        Assert.Equal("THUMBNAIL_UNAVAILABLE", problem.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Download_serves_byte_ranges_for_video_streaming()
+    {
+        await _host.ConfigureDestinationAsync();
+        var (device, _) = await _host.PairDeviceAsync();
+        var content = RandomBytes(200_000);
+        var video = await UploadAsync(device, "clip.mp4", content);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/files/{video.FileId}/download");
+        request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(150_000, 159_999);
+        using var response = await device.SendAsync(request);
+        Assert.Equal(HttpStatusCode.PartialContent, response.StatusCode);
+        Assert.Equal(content[150_000..160_000], await response.Content.ReadAsByteArrayAsync());
+    }
+
+    private static byte[] SidewaysJpeg(int width, int height)
+    {
+        using var bitmap = new System.Drawing.Bitmap(width, height);
+        using (var g = System.Drawing.Graphics.FromImage(bitmap))
+        {
+            g.Clear(System.Drawing.Color.Teal);
+        }
+
+        var orientation = (System.Drawing.Imaging.PropertyItem)System.Runtime.CompilerServices.RuntimeHelpers
+            .GetUninitializedObject(typeof(System.Drawing.Imaging.PropertyItem));
+        (orientation.Id, orientation.Type, orientation.Len, orientation.Value) = (0x0112, 3, 2, [6, 0]);
+        bitmap.SetPropertyItem(orientation);
+        using var stream = new MemoryStream();
+        bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Jpeg);
+        return stream.ToArray();
+    }
+
+    [Fact]
     public async Task Pairing_codes_are_single_use()
     {
         var created = await ReadAsync<PairingCreatedDto>(await _host.Admin.PostAsync("/api/v1/devices/pairing", null));

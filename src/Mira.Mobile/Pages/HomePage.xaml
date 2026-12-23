@@ -2,6 +2,7 @@
 <pages:HudPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
                xmlns:pages="clr-namespace:Mira.Mobile.Pages"
+               xmlns:hud="clr-namespace:Mira.Mobile.Hud"
                x:Class="Mira.Mobile.Pages.HomePage"
                x:DataType="pages:HomePage"
                Title="Home">
@@ -18,6 +19,16 @@
                  SemanticProperties.Description="{Binding LinkText, StringFormat='Server status: {0}'}" />
         </HorizontalStackLayout>
       </Grid>
+
+      <!-- New version -->
+      <Border Style="{StaticResource Panel}" IsVisible="{Binding HasUpdate}">
+        <VerticalStackLayout Spacing="10">
+          <Label Text="UPDATE AVAILABLE" Style="{StaticResource Eyebrow}" />
+          <Label Text="{Binding UpdateText}" />
+          <Button Text="UPDATE" Style="{StaticResource Primary}" Clicked="OnUpdateClicked" />
+        </VerticalStackLayout>
+      </Border>
+      <hud:DownloadPanel x:Name="Downloads" />
 
       <!-- Not paired -->
       <Border Style="{StaticResource Panel}" IsVisible="{Binding IsUnpaired}">

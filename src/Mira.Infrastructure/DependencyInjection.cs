@@ -26,6 +26,7 @@ public static class DependencyInjection
         if (OperatingSystem.IsWindows())
         {
             services.TryAddSingleton<IVolumeProvider, WindowsVolumeProvider>();
+            services.TryAddSingleton<IThumbnailRenderer, WindowsThumbnailRenderer>();
         }
 
         return services;

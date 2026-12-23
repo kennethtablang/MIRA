@@ -20,6 +20,7 @@ public enum StorageAvailability
 /// <code>
 /// &lt;root&gt;\.mira-destination.json   identity marker
 /// &lt;root&gt;\.mira\staging\            in-progress uploads (same volume, so finalization is an atomic move)
+/// &lt;root&gt;\.mira\thumbnails\         generated thumbnails and previews (a cache)
 /// &lt;root&gt;\Library\                   verified backup content
 /// </code>
 /// </summary>
@@ -39,6 +40,10 @@ public sealed class ResolvedDestination
     public string RootPath { get; }
     public string LibraryPath => Path.Combine(RootPath, "Library");
     public string StagingPath => Path.Combine(RootPath, ".mira", "staging");
+
+
+    /// <summary>Generated images only: safe to delete at any time, they are made again on demand.</summary>
+    public string ThumbnailsPath => Path.Combine(RootPath, ".mira", "thumbnails");
 
     public string GetStagingFile(Guid uploadId) => Path.Combine(StagingPath, $"{uploadId:N}.part");
 

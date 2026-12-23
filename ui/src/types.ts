@@ -56,6 +56,22 @@ export interface ServerStatus {
     connection: ConnectionInfo
   }
   storage: StorageStatus
+  update: UpdateStatus
+}
+
+export type UpdateState = 'Disabled' | 'Idle' | 'Checking' | 'UpToDate' | 'Available' | 'Downloading' | 'Installing' | 'Failed'
+
+export interface UpdateStatus {
+  state: UpdateState
+  currentVersion: string
+  availableVersion: string | null
+  notes: string | null
+  sizeBytes: number | null
+  progress: number
+  error: string | null
+  checkedAt: string | null
+  autoCheck: boolean
+  lastResult: { succeeded: boolean; message: string } | null
 }
 
 export interface Volume {

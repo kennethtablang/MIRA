@@ -56,12 +56,24 @@ Errors use one problem+json shape, `{ code, detail, correlationId, ... }`, with 
 `STORAGE_UNAVAILABLE`, `STORAGE_FULL`, `FILE_HASH_MISMATCH`, `UPLOAD_INCOMPLETE` (which includes `missingChunks`) and
 `DEVICE_UNAUTHORIZED`.
 
+## Browsing (device API)
+
+Devices only ever see their own backups.
+
+* `GET /api/v1/files?media=true&sort=Taken&page=&pageSize=&search=&category=`: `media=true` keeps photos and videos;
+  `sort=Taken` orders by the date taken instead of the backup date.
+* `GET /api/v1/files/{id}/thumbnail?size=Grid|Preview`: an upright JPEG, at most 512 or 2048 px on its longest side. The images
+  come from the Windows shell, for known photo, video and PDF types only (never shortcuts, which the shell would follow).
+  HEIC and HEVC need Microsoft's extensions from the Store. Otherwise the answer is 404 `THUMBNAIL_UNAVAILABLE`.
+* `GET /api/v1/files/{id}/download`: the original, with byte-range support. The phone streams video this way.
+
 ## Storage layout on the selected drive
 
 ```
 <drive>:\MIRA\
   .mira-destination.json   identity marker (stops a different drive from being mistaken for this one)
   .mira\staging\           in-progress uploads (same volume, so the final move is atomic)
+  .mira\thumbnails\         generated thumbnails and previews (a cache; safe to delete)
   Library\<device>\<Photos|Videos|Documents|Audio|Other>\<yyyy>\<MM>\<original name>
 ```
 
@@ -72,7 +84,7 @@ falls back to another drive (BR-004).
 ## Develop
 
 ```powershell
-dotnet test                                   # 58 tests, including end-to-end upload and crash recovery
+dotnet test                                   # 76 tests, including end-to-end upload and crash recovery
 dotnet run --project src/Mira.Desktop         # Debug: Data\ next to the exe, Swagger on both hosts at /swagger
 ```
 
@@ -114,8 +126,9 @@ It needs no admin rights. Copy the folder anywhere writable and run `MIRA.exe`.
 * `Data\` (database, logs, certificate) is created next to the exe. Copy `mira.example.json` to `mira.json` to move it
   or to change the port. MIRA refuses to start, rather than create a new database elsewhere, if the configured folder
   is missing or read-only.
-* **Updating:** close MIRA, replace the application files, and keep `Data\` and `mira.json`. Neither is shipped in the
-  build, so a copy-over update won't overwrite them.
+* **Updating:** use Update now in the window (see [In-app updates](#in-app-updates)). By hand: close MIRA, replace the
+  application files, and keep `Data\` and `mira.json`. Neither is shipped in the build, so a copy-over update won't
+  overwrite them.
 * The first launch may show a Windows Firewall prompt. Allow private networks so phones can connect.
 * This build requires the **WebView2 Evergreen Runtime**, which is preinstalled on Windows 11 and most Windows 10 machines.
   If it's missing, the server still runs and the window explains how to install it.
@@ -129,11 +142,28 @@ It needs no admin rights. Copy the folder anywhere writable and run `MIRA.exe`.
   (Android Keystore). `allowBackup` is off.
 * **Discovery:** MediaStore photos and videos. Each version of a file (MediaStore id, modified time and size) is queued
   once. `ACCESS_MEDIA_LOCATION` plus `setRequireOriginal` give unredacted originals, so EXIF location is kept (FR-BKP-008).
-  Manual import copies the picked files into private storage first, so their uploads can resume after a restart.
-* **Share target:** other apps can share images, videos, audio and documents to MIRA (`ShareActivity`). A small dialog
+  Manual import uses the system document picker (`AndroidDocumentPicker`) and reads each file through the
+  ContentResolver. MAUI's `FilePicker` was dropped because it can open picked files by raw path, which Android 11+
+  refuses for documents. The picked files are copied into private storage first, so their uploads can resume after a restart.
+* **Documents (optional):** the Documents switch in Settings scans shared storage for PDF, Office, OpenDocument, text
+  and EPUB files. It needs "All files access" (`MANAGE_EXTERNAL_STORAGE`, granted on a system screen; Android 10 uses
+  `READ_EXTERNAL_STORAGE` with `requestLegacyExternalStorage`). It skips `Android/`, hidden folders and `Download/MIRA`
+  (where restores go). Documents are read in place and never deleted. A changed file (new modified time or size) is
+  backed up as a new version. Automatic runs repeat the walk at most every 15 minutes; Scan for new files forces it.
+  This goes beyond SRS FR-BKP-010 (media library only) at the owner's request. Google Play allows this permission
+  only for a few app types, so a Play release would need folder picking instead.
+* **Share target:** other apps can share images, videos, audio, documents and text files to MIRA (`ShareActivity`). A small dialog
   copies them into the queue while the sender's read grant is still valid, then queues a manual run, which uploads
   even with automatic backup off. Only `content://` URIs from other apps are accepted; `file://` and MIRA's own
   provider are refused, so a malicious app can't make MIRA upload its private files.
+* **Library:** a gallery of photos and videos grouped by day, plus lists of documents and of all files. Tapping a photo opens a
+  full-screen viewer (swipe, pinch, double-tap) that loads a screen-sized preview. The original is only downloaded to
+  save, share or open it, or when the PC can't make a preview. Videos stream through MIRA's own client
+  (`VideoPlayerActivity` with a `MediaDataSource`), so certificate pinning still applies. Thumbnails are cached on the phone.
+* **Away from home:** put the PC and the phone on the same private VPN, for example Tailscale. Don't forward the port on your
+  router (BR-010). The phone learns the PC's VPN address the next time it connects at home, or it can be typed in
+  Settings › Address away from home. The certificate pin is the same on every address. Windows Firewall must allow MIRA
+  on the VPN's network.
 * **Queue and engine:** a SQLite queue tracks Pending, Uploading, Paused, Failed and Completed. Uploads run one file at a
   time: hash, create or resume the session, send only the missing chunks, complete. An item is Completed only after the
   completion response. Server-wide problems (offline, storage unavailable, storage full) stop the run and keep the jobs.
@@ -154,16 +184,37 @@ dotnet build src/Mira.Mobile -c Debug -p:JavaSdkDirectory="C:\Program Files\Andr
   -p:AndroidSdkDirectory="C:\Program Files (x86)\Android\android-sdk"
 ```
 
-Release APK (sideload). **Keep the keystore and its password.** Updates must be signed with the same key, or Android
-refuses to install them over the existing app.
+Release APK (sideload): built by `tools/release.ps1`, see below.
 
-```powershell
-$env:MIRA_KEYSTORE_PASS = Get-Content $HOME\.mira\mira-release.keystore.pass
-dotnet publish src/Mira.Mobile -c Release -f net11.0-android -p:MiraKeystore="$HOME\.mira\mira-release.keystore" `
-  -p:JavaSdkDirectory=... -p:AndroidSdkDirectory=... -o artifacts/MIRA-android
-```
+## In-app updates
 
-Not done yet: in-app thumbnails.
+Both apps look at the latest GitHub release once a day (can be turned off) and show "Update available".
+
+* **PC:** Update now downloads the zip, checks it, and unpacks it to `.update\new` next to `MIRA.exe`. MIRA closes, and the
+  new `MIRA.exe` (started with `--apply-update`) replaces the application files and opens MIRA again. If a file can't be
+  replaced, everything is put back. `Data\` and `mira.json` are never touched. The database is migrated by the new
+  version, so going back to an older version isn't supported.
+* **Phone:** Update downloads the APK, checks it, and opens Android's installer. The user allows "Install unknown apps" for
+  MIRA once and confirms each update.
+* **Trust:** `MIRA-update.json` in the release lists each file's size and SHA-256 and is signed with the release key. The
+  public key is in `src/Shared/UpdateFeed.cs`, which both apps compile. Unsigned, altered or older versions are refused.
+  **If the keystore is lost, installed copies can't be updated any more.** Keep a backup of it.
+* The check downloads one small file from GitHub and sends nothing about the installation. Development builds of the PC app don't update.
+
+### Making a release
+
+1. Raise `Version` in `Directory.Build.props`. The Android version number follows from it.
+2. Run the script. It needs `mira-release.keystore` and its `.pass` file in `%USERPROFILE%\.mira`.
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Notes "What changed."
+   ```
+
+3. Test the files in `artifacts\release-<version>`, then run the `gh release create` command that the script prints. All three
+   files must be uploaded, the tag must be `v<version>`, and it must not be a pre-release.
+
+To test the updater without publishing, serve a folder with `latest/download/MIRA-update.json` and `download/v<version>/<files>`.
+Point the PC app at it with the `MIRA_UPDATE_FEED` environment variable, and build the APK with `-UpdateFeed <address>`.
 
 ## Decisions taken for open SRS items (§16)
 
@@ -181,4 +232,4 @@ Not done yet: in-app thumbnails.
 
 * Phase 2 polish: storage settings UI (low-space threshold, folder template), metadata DB backup, tray mode.
 * Phase 3: test the Android app on real phones (pairing, background backup, share target, notifications, server offline
-  and drive unplugged), then thumbnails in the library.
+  and drive unplugged, and the gallery over a VPN).
