@@ -36,6 +36,9 @@ public sealed class InsightsService(IMiraDbContext db, StorageState storage, Tim
     /// <summary>Phones need some time to find the PC again after it was off.</summary>
     public static readonly TimeSpan ReconnectTime = TimeSpan.FromHours(2);
 
+    /// <summary>A second drive may be kept unplugged, but not forgotten.</summary>
+    public static readonly TimeSpan CopyLateAfter = TimeSpan.FromDays(7);
+
     private const int MaxMemories = 60;
 
     public async Task<UsageDto> GetUsageAsync(CancellationToken ct)
@@ -62,11 +65,13 @@ public sealed class InsightsService(IMiraDbContext db, StorageState storage, Tim
         var devices = await db.Devices.AsNoTracking().Where(d => d.Status == DeviceStatus.Active)
             .Select(d => new { d.Id, d.Name, Seen = d.LastSeenAt ?? d.RegisteredAt }).ToListAsync(ct);
 
+        var mirror = await MirrorConfig.LoadAsync(db, ct);
         var drive = storage.Current;
         if (drive.CheckedAt != DateTime.MinValue && devices.Count > 0 && drive.Availability != StorageAvailability.Available)
         {
             items.Add(new AttentionItem($"storage:{drive.Availability}", AttentionLevel.Problem, "Backup drive not available",
-                $"{drive.Message} Phones keep their files queued until it is back.", "storage"));
+                $"{drive.Message} Phones keep their files queued until it is back." +
+                (mirror is null ? string.Empty : " If the drive is broken or lost, the second copy can replace it."), "storage"));
         }
         else if (drive.IsLowSpace)
         {
@@ -78,7 +83,17 @@ public sealed class InsightsService(IMiraDbContext db, StorageState storage, Tim
         {
             items.Add(new AttentionItem($"health:{broken}", AttentionLevel.Problem,
                 broken == 1 ? "1 backed-up file is damaged or missing" : $"{broken} backed-up files are damaged or missing",
-                "The file health check found this. See which files under Storage.", "storage"));
+                mirror is null ? "See which files under Storage." : "See which files under Storage, and repair them from the second copy.", "storage"));
+        }
+
+        if (mirror is not null && now - (mirror.CompletedAt ?? mirror.Since) >= CopyLateAfter)
+        {
+            var waiting = await db.StoredFiles.CountAsync(f => f.MirrorPath == null, ct);
+            if (waiting > 0)
+            {
+                items.Add(new AttentionItem("mirror:late", AttentionLevel.Warning, $"The second copy is missing {waiting} file(s)",
+                    "It hasn't been complete for a week. Connect the second drive, and check that it has free space.", "storage"));
+            }
         }
 
         var trash = await db.DeviceBackups.Where(b => b.DeletedAt != null).GroupBy(b => new { b.DeviceId, b.Device.Name, b.Device.Status })

@@ -1,21 +1,32 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { errorMessage, formatBytes, formatDate, useData } from '../lib'
-import type { DesktopSettings, Integrity } from '../types'
+import type { DesktopSettings, Integrity, Mirror } from '../types'
 import { Alert, Meter, Panel, StatusTag } from './Hud'
 
-export function FileHealthPanel() {
+export function FileHealthPanel({ mirror, onRepair }: { mirror?: Mirror; onRepair: () => Promise<unknown> }) {
   const health = useData(() => api.get<Integrity>('/integrity'), 3000)
   const [error, setError] = useState<string>()
   const h = health.data
   const run = h?.run
   const bad = h ? h.missing + h.damaged : 0
+  const repairable = h?.problems.filter((p) => p.hasCopy).length ?? 0
 
   async function control(action: 'run' | 'stop') {
     setError(undefined)
     try {
       await api.post(`/integrity/${action}`)
       await health.refresh()
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }
+
+  async function repair() {
+    setError(undefined)
+    try {
+      await api.post('/mirror/repair')
+      await onRepair()
     } catch (e) {
       setError(errorMessage(e))
     }
@@ -46,8 +57,10 @@ export function FileHealthPanel() {
       {run && !run.running && run.message && <p className="note">{run.message}</p>}
       {h && h.problems.length > 0 && (
         <>
-          <Alert tone="danger" title="Files with problems">
-            If the original is still on a phone, copy it from there. If several files are damaged, the drive may be failing: copy your backups to another drive.
+          <Alert tone="danger" title="Files with problems"
+            action={repairable > 0 && <button className="btn" disabled={!mirror?.isAvailable || mirror.run.running} onClick={repair}>Repair from second copy</button>}>
+            {repairable > 0 && (mirror?.isAvailable ? `${repairable} can be repaired from the second copy. ` : `Connect the second drive to repair ${repairable} of them. `)}
+            If the original is still on a phone, copy it from there. If several files are damaged, the drive may be failing: replace it soon.
           </Alert>
           <table className="hud-table">
             <thead><tr><th>File</th><th>Phone</th><th>Problem</th><th className="num">Size</th><th>Checked</th></tr></thead>
@@ -56,7 +69,7 @@ export function FileHealthPanel() {
                 <tr key={p.fileId}>
                   <td title={p.relativePath}>{p.name}</td>
                   <td>{p.deviceName ?? '—'}</td>
-                  <td><StatusTag tone="danger">{p.health === 'Missing' ? 'Missing' : 'Damaged'}</StatusTag></td>
+                  <td><StatusTag tone="danger">{p.health === 'Missing' ? 'Missing' : 'Damaged'}</StatusTag>{p.hasCopy && <span className="muted small"> has a second copy</span>}</td>
                   <td className="num mono">{formatBytes(p.sizeBytes)}</td>
                   <td className="mono">{formatDate(p.checkedAt)}</td>
                 </tr>

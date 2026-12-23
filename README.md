@@ -84,6 +84,21 @@ SHA-256. Results are under Storage › File health, where a full check can also 
 a file. An unplugged drive or an unreadable file is not counted as damage. A damaged copy is not reused as a duplicate, so
 uploading the file again stores a good one.
 
+## Second copy
+
+`MirrorService` keeps a copy of the library on another drive (Storage › Second copy). It runs every 5 minutes, and re-reads each
+copy about once a month.
+
+* A file is compared with its SHA-256 while it is copied, so a damaged original never replaces a good copy. **Repair from second
+  copy** does the reverse, and keeps the replaced file in `.mira\damaged`.
+* The drive may be unplugged most of the time. After a week without a complete copy, an alert asks for it.
+* Files deleted for good in MIRA are deleted there on the next run (`MirrorDeletions`). Files MIRA didn't put there are never touched.
+* If the main drive is lost, **Use this drive instead** makes the second drive the main one. No file is moved.
+
+Both drives also get a daily copy of the database in `.mira\database` (the last 7 days that MIRA ran). To restore one after losing
+the PC, close MIRA, delete `Data\mira.db-wal` and `Data\mira.db-shm`, and put the copy in place as `Data\mira.db`. The server
+certificate isn't included, so the phones then have to be paired again.
+
 Before a new version changes the database format, a copy is saved as `Data\mira-before-<migration>.db`.
 
 ## Alerts, space and memories
@@ -110,7 +125,7 @@ falls back to another drive (BR-004).
 ## Develop
 
 ```powershell
-dotnet test                                   # 89 tests, including end-to-end upload and crash recovery
+dotnet test                                   # 96 tests, including end-to-end upload and crash recovery
 dotnet run --project src/Mira.Desktop         # Debug: Data\ next to the exe, Swagger on both hosts at /swagger
 ```
 

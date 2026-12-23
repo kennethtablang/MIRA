@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Mira.Application.Abstractions;
 using Mira.Application.Common;
+using Mira.Application.Library;
 using Mira.Domain.Entities;
 
 namespace Mira.Application.Storage;
@@ -66,8 +67,10 @@ public sealed class StorageService(
                 status.DriveLetter ?? primary.Volume.LastKnownDriveLetter, primary.RelativeRoot, status);
     }
 
-    /// <summary>Selects a volume and folder as the backup destination (UC-001, FR-STO-003/004/005).</summary>
-    public async Task<DestinationDto> SetDestinationAsync(SetDestinationRequest request, CancellationToken ct)
+    internal sealed record PreparedFolder(VolumeInfo Volume, string Relative, string Root);
+
+    /// <summary>Checks the chosen drive and creates the folder on it.</summary>
+    internal PreparedFolder PrepareFolder(SetDestinationRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.VolumeIdentifier))
         {
@@ -102,11 +105,11 @@ public sealed class StorageService(
             throw new MiraException(MiraErrorKind.Unavailable, ErrorCodes.StorageUnavailable, "The selected folder is not writable.");
         }
 
-        var now = clock.GetUtcNow().UtcDateTime;
+        return new PreparedFolder(volume, relative, root);
+    }
 
-        // Re-selecting an existing MIRA folder (e.g. after moving the portable app) keeps its identity.
-        var destinationId = StorageLocator.ReadMarker(root) ?? Guid.NewGuid();
-
+    internal async Task<StorageVolume> TrackVolumeAsync(VolumeInfo volume, DateTime now, CancellationToken ct)
+    {
         var storageVolume = await db.StorageVolumes.FirstOrDefaultAsync(v => v.VolumeIdentifier == volume.Identifier, ct);
         if (storageVolume is null)
         {
@@ -120,7 +123,25 @@ public sealed class StorageService(
         storageVolume.FileSystem = volume.FileSystem;
         storageVolume.IsAvailable = true;
         storageVolume.LastSeenAt = now;
+        return storageVolume;
+    }
 
+    /// <summary>Selects a volume and folder as the backup destination (UC-001, FR-STO-003/004/005).</summary>
+    public async Task<DestinationDto> SetDestinationAsync(SetDestinationRequest request, CancellationToken ct)
+    {
+        if (await MirrorConfig.LoadAsync(db, ct) is { } mirror &&
+            await db.StorageDestinations.AnyAsync(d => d.Id == mirror.DestinationId && d.Volume.VolumeIdentifier == request.VolumeIdentifier, ct))
+        {
+            throw MiraException.Validation("This drive holds the second copy. Choose another drive, or stop using this one for the second copy first.");
+        }
+
+        var (volume, relative, root) = PrepareFolder(request);
+        var now = clock.GetUtcNow().UtcDateTime;
+
+        // Re-selecting an existing MIRA folder (e.g. after moving the portable app) keeps its identity.
+        var destinationId = StorageLocator.ReadMarker(root) ?? Guid.NewGuid();
+
+        var storageVolume = await TrackVolumeAsync(volume, now, ct);
         foreach (var other in await db.StorageDestinations.Where(d => d.IsPrimary).ToListAsync(ct))
         {
             other.IsPrimary = false;

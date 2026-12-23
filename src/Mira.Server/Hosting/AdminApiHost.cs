@@ -64,6 +64,7 @@ internal static class AdminApiHost
         builder.Services.AddHostedService<StorageMonitorService>();
         builder.Services.AddHostedService<UploadMaintenanceService>();
         builder.Services.AddHostedService<IntegrityBackgroundService>();
+        builder.Services.AddHostedService<MirrorBackgroundService>();
         builder.Services.AddHostedService<AttentionMonitorService>();
 
         var app = builder.Build();

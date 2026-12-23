@@ -72,6 +72,35 @@ internal sealed class IntegrityBackgroundService(IServiceScopeFactory scopes, Ti
     }
 }
 
+/// <summary>Copies new files to the second drive soon after they arrive, and saves the database once a day.</summary>
+internal sealed class MirrorBackgroundService(IServiceScopeFactory scopes, ILogger<MirrorBackgroundService> logger) : BackgroundService
+{
+    private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(Interval);
+        while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+        {
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                var mirror = scope.ServiceProvider.GetRequiredService<MirrorService>();
+                await mirror.SaveDatabaseToMainDriveAsync(stoppingToken);
+                await mirror.RunAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Updating the second copy failed");
+            }
+        }
+    }
+}
+
 /// <summary>Announces each new problem once, so the owner hears about it while the window is closed.</summary>
 internal sealed class AttentionMonitorService(IServiceScopeFactory scopes, Hosting.MiraRuntime runtime, ILogger<AttentionMonitorService> logger) : BackgroundService
 {

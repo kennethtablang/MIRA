@@ -142,7 +142,17 @@ public sealed class StorageLocator(IVolumeProvider volumes)
 
     public static void WriteMarker(string root, Guid destinationId, DateTime now)
     {
+        if (ReadMarker(root) == destinationId)
+        {
+            return;
+        }
+
         var path = Path.Combine(root, ResolvedDestination.MarkerFileName);
+        if (File.Exists(path))
+        {
+            File.SetAttributes(path, FileAttributes.Normal); // Windows refuses to overwrite a hidden file
+        }
+
         File.WriteAllText(path, JsonSerializer.Serialize(new Marker(destinationId, now), new JsonSerializerOptions { WriteIndented = true }));
         try
         {

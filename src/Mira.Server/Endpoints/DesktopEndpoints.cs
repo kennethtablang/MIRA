@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Mira.Application.Common;
 using Mira.Application.Library;
+using Mira.Application.Storage;
 using Mira.Server.Hosting;
 
 namespace Mira.Server.Endpoints;
@@ -107,10 +108,43 @@ internal static class DesktopEndpoints
             return TypedResults.NoContent();
         });
 
+        var mirror = admin.MapGroup("/mirror").WithTags("Second copy");
+        mirror.MapGet(string.Empty, async (MirrorService service, CancellationToken ct) => TypedResults.Ok(await service.GetAsync(ct)));
+        mirror.MapPut(string.Empty, async (SetDestinationRequest request, MirrorService service, IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, CancellationToken ct) =>
+        {
+            var result = await service.SetAsync(request, ct);
+            InBackground(scopes, lifetime, (m, stop) => m.RunAsync(stop));
+            return TypedResults.Ok(result);
+        });
+        mirror.MapDelete(string.Empty, async (MirrorService service, CancellationToken ct) => TypedResults.Ok(await service.RemoveAsync(ct)));
+        mirror.MapPost("/run", (IServiceScopeFactory scopes, IHostApplicationLifetime lifetime) =>
+        {
+            InBackground(scopes, lifetime, (m, stop) => m.RunAsync(stop));
+            return TypedResults.Accepted((string?)null);
+        });
+        mirror.MapPost("/repair", (IServiceScopeFactory scopes, IHostApplicationLifetime lifetime) =>
+        {
+            InBackground(scopes, lifetime, (m, stop) => m.RepairAsync(stop));
+            return TypedResults.Accepted((string?)null);
+        });
+        mirror.MapPost("/stop", (MirrorState state) =>
+        {
+            state.Stop();
+            return TypedResults.NoContent();
+        });
+        mirror.MapPost("/take-over", async (MirrorService service) => TypedResults.Ok(await service.TakeOverAsync(CancellationToken.None)));
+
         var desktop = admin.MapGroup("/desktop").WithTags("Desktop");
         desktop.MapGet("/settings", (MiraRuntime runtime) => TypedResults.Ok(Shell(runtime).Settings));
         desktop.MapPut("/settings", (DesktopSettings settings, MiraRuntime runtime) => TypedResults.Ok(Shell(runtime).Save(settings)));
     }
+
+    private static void InBackground(IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, Func<MirrorService, CancellationToken, Task> job) =>
+        _ = Task.Run(async () =>
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await job(scope.ServiceProvider.GetRequiredService<MirrorService>(), lifetime.ApplicationStopping);
+        });
 
     private static IDesktopShell Shell(MiraRuntime runtime) =>
         runtime.Options.Shell ?? throw MiraException.Validation("This is only available in the MIRA desktop app.");

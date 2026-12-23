@@ -17,11 +17,18 @@ public interface IMiraDbContext
     DbSet<DeviceBackup> DeviceBackups { get; }
     DbSet<Album> Albums { get; }
     DbSet<AlbumItem> AlbumItems { get; }
+    DbSet<MirrorDeletion> MirrorDeletions { get; }
     DbSet<UploadSession> UploadSessions { get; }
     DbSet<UploadChunk> UploadChunks { get; }
     DbSet<UploadHistory> UploadHistory { get; }
 
     DatabaseFacade Database { get; }
+
+    /// <summary>Writes a consistent copy of the whole database to a new file, while it is in use.</summary>
+    Task CopyDatabaseAsync(string path, CancellationToken ct);
+
+    /// <summary>Drops cached entities after a bulk update changed their rows.</summary>
+    void ForgetTracked();
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

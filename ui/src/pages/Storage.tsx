@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { UsageBars } from '../hud/UsageBars'
+import { SecondCopyPanel } from '../hud/SecondCopy'
 import { FileHealthPanel } from '../hud/FileHealth'
 import { errorMessage, formatBytes, storageLabel, useData } from '../lib'
-import type { Destination, Volume, Usage } from '../types'
+import type { Destination, Mirror, Volume, Usage } from '../types'
 import { Alert, Meter, PageHeader, Panel, Readout, StatusTag } from '../hud/Hud'
 import { CapacityGauge } from '../hud/CapacityGauge'
 
@@ -11,6 +12,7 @@ export function StoragePage({ onChanged }: { onChanged: () => void }) {
   const volumes = useData(() => api.get<Volume[]>('/storage/volumes'), 5000)
   const usage = useData(() => api.get<Usage>('/usage'), 30000)
   const destination = useData(() => api.get<Destination>('/storage/destination'), 5000)
+  const mirror = useData(() => api.get<Mirror>('/mirror'), 3000)
   const [selected, setSelected] = useState<string>()
   const [folder, setFolder] = useState('MIRA')
   const [saving, setSaving] = useState(false)
@@ -81,10 +83,6 @@ export function StoragePage({ onChanged }: { onChanged: () => void }) {
               <dd className="muted">{st.message}</dd>
             </dl>
           )}
-          <p className="note">
-            A single drive is not a complete backup. If it fails, is lost or is damaged, its files are gone. Keep a second copy of important files
-            on another device.
-          </p>
         </Panel>
         {usage.data && usage.data.categories.length > 0 && (
           <Panel title="What uses the space">
@@ -97,6 +95,11 @@ export function StoragePage({ onChanged }: { onChanged: () => void }) {
         )}
         </div>
       </div>
+
+      {d?.isConfigured && (
+        <SecondCopyPanel mirror={mirror.data} volumes={volumes.data ?? []} mainVolume={d.volumeIdentifier}
+          onChanged={async () => { await Promise.all([mirror.refresh(), destination.refresh(), volumes.refresh()]); onChanged() }} />
+      )}
 
       {usage.data && usage.data.largest.length > 0 && (
         <Panel title="Largest files">
@@ -182,7 +185,7 @@ export function StoragePage({ onChanged }: { onChanged: () => void }) {
         )}
       </Panel>
 
-      {d?.isConfigured && <FileHealthPanel />}
+      {d?.isConfigured && <FileHealthPanel mirror={mirror.data} onRepair={mirror.refresh} />}
     </>
   )
 }

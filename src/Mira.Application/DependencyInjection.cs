@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddScoped<LibraryService>();
         services.AddScoped<CollectionService>();
         services.AddScoped<IntegrityService>();
+        services.AddScoped<MirrorService>();
         services.AddScoped<ExportService>();
         services.AddScoped<InsightsService>();
         services.AddSingleton<StorageLocator>();

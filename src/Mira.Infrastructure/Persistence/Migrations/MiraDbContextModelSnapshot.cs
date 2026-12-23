@@ -191,6 +191,22 @@ namespace Mira.Infrastructure.Persistence.Migrations
                     b.ToTable("DeviceCredentials");
                 });
 
+            modelBuilder.Entity("Mira.Domain.Entities.MirrorDeletion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("MirrorDeletions");
+                });
+
             modelBuilder.Entity("Mira.Domain.Entities.PairingSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -338,6 +354,13 @@ namespace Mira.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("MirrorPath")
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("MirroredAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("OriginalName")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -368,6 +391,8 @@ namespace Mira.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("MirrorPath");
 
                     b.HasIndex("StorageDestinationId");
 

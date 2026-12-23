@@ -179,7 +179,23 @@ export interface Integrity {
     sizeBytes: number
     health: 'Missing' | 'Damaged'
     checkedAt: string | null
+    hasCopy: boolean
   }[]
+}
+
+export interface Mirror {
+  isConfigured: boolean
+  volumeLabel: string | null
+  driveLetter: string | null
+  rootPath: string | null
+  isAvailable: boolean
+  message: string | null
+  copied: number
+  pending: number
+  pendingBytes: number
+  completedAt: string | null
+  canTakeOver: boolean
+  run: Integrity['run']
 }
 
 export interface AttentionItem {

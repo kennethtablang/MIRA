@@ -32,7 +32,20 @@ public sealed class StoredFile
     /// <summary>When <see cref="Health"/> was determined. Null: not checked since it was stored.</summary>
     public DateTime? VerifiedAt { get; set; }
 
+    /// <summary>Where the verified second copy is in the second drive's library. Null: there is none.</summary>
+    public string? MirrorPath { get; set; }
+
+    /// <summary>When the second copy was written or last re-read.</summary>
+    public DateTime? MirroredAt { get; set; }
+
     public List<DeviceBackup> Backups { get; set; } = [];
+}
+
+/// <summary>A second copy to delete once its drive is connected, because the file was deleted for good.</summary>
+public sealed class MirrorDeletion
+{
+    public long Id { get; set; }
+    public required string Path { get; set; }
 }
 
 /// <summary>Associates a stored object with the device and upload event that backed it up (BR-007).</summary>

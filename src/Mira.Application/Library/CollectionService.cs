@@ -222,6 +222,12 @@ public sealed class CollectionService(IMiraDbContext db, StorageService storage,
         await db.DeviceBackups.Where(b => b.Id == backupId).ExecuteDeleteAsync(ct);
         if (!shared)
         {
+            if (backup.StoredFile.MirrorPath is { } copy)
+            {
+                db.MirrorDeletions.Add(new MirrorDeletion { Path = copy });
+                await db.SaveChangesAsync(ct);
+            }
+
             await db.StoredFiles.Where(f => f.Id == backup.StoredFileId).ExecuteDeleteAsync(ct);
         }
 

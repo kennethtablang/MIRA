@@ -19,9 +19,14 @@ public sealed class MiraDbContext(DbContextOptions<MiraDbContext> options) : DbC
     public DbSet<DeviceBackup> DeviceBackups => Set<DeviceBackup>();
     public DbSet<Album> Albums => Set<Album>();
     public DbSet<AlbumItem> AlbumItems => Set<AlbumItem>();
+    public DbSet<MirrorDeletion> MirrorDeletions => Set<MirrorDeletion>();
     public DbSet<UploadSession> UploadSessions => Set<UploadSession>();
     public DbSet<UploadChunk> UploadChunks => Set<UploadChunk>();
     public DbSet<UploadHistory> UploadHistory => Set<UploadHistory>();
+
+    public Task CopyDatabaseAsync(string path, CancellationToken ct) => Database.ExecuteSqlAsync($"VACUUM INTO {path}", ct);
+
+    public void ForgetTracked() => ChangeTracker.Clear();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
@@ -87,8 +92,12 @@ public sealed class MiraDbContext(DbContextOptions<MiraDbContext> options) : DbC
             e.Property(x => x.Health).HasDefaultValue(FileHealth.Unknown); // for files stored before health checks existed
             e.HasIndex(x => new { x.Sha256, x.SizeBytes });
             e.HasIndex(x => x.VerifiedAt);
+            e.Property(x => x.MirrorPath).HasMaxLength(1024);
+            e.HasIndex(x => x.MirrorPath);
             e.HasOne(x => x.StorageDestination).WithMany().HasForeignKey(x => x.StorageDestinationId).OnDelete(DeleteBehavior.Restrict);
         });
+
+        model.Entity<MirrorDeletion>(e => e.Property(x => x.Path).HasMaxLength(1024));
 
         model.Entity<DeviceBackup>(e =>
         {

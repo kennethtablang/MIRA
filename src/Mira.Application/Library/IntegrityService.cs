@@ -8,70 +8,12 @@ using Mira.Domain.Enums;
 
 namespace Mira.Application.Library;
 
-public sealed record IntegrityRun(bool Running, int Checked, int Total, DateTime? StartedAt, DateTime? FinishedAt, string? Message);
+public sealed record IntegrityProblem(Guid FileId, Guid? BackupId, string Name, string RelativePath, string? DeviceName, long SizeBytes, FileHealth Health, DateTime? CheckedAt, bool HasCopy);
 
-public sealed record IntegrityProblem(Guid FileId, Guid? BackupId, string Name, string RelativePath, string? DeviceName, long SizeBytes, FileHealth Health, DateTime? CheckedAt);
-
-public sealed record IntegrityDto(IntegrityRun Run, int Healthy, int NotChecked, int Missing, int Damaged, DateTime? OldestCheck, IReadOnlyList<IntegrityProblem> Problems);
+public sealed record IntegrityDto(RunStatus Run, int Healthy, int NotChecked, int Missing, int Damaged, DateTime? OldestCheck, IReadOnlyList<IntegrityProblem> Problems);
 
 /// <summary>The one check that may run at a time, shared by all requests and the background service.</summary>
-public sealed class IntegrityState
-{
-    private readonly Lock _gate = new();
-    private IntegrityRun _run = new(false, 0, 0, null, null, null);
-    private CancellationTokenSource? _cancel;
-
-    public IntegrityRun Run
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _run;
-            }
-        }
-    }
-
-    public CancellationTokenSource? TryBegin(DateTime now, CancellationToken ct)
-    {
-        lock (_gate)
-        {
-            if (_run.Running)
-            {
-                return null;
-            }
-
-            _run = new IntegrityRun(true, 0, 0, now, null, null);
-            return _cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        }
-    }
-
-    public void Report(int done, int total)
-    {
-        lock (_gate)
-        {
-            _run = _run with { Checked = done, Total = total };
-        }
-    }
-
-    public void End(DateTime now, string? message)
-    {
-        lock (_gate)
-        {
-            _run = _run with { Running = false, FinishedAt = now, Message = message };
-            _cancel?.Dispose();
-            _cancel = null;
-        }
-    }
-
-    public void Stop()
-    {
-        lock (_gate)
-        {
-            _cancel?.Cancel();
-        }
-    }
-}
+public sealed class IntegrityState : RunState;
 
 /// <summary>
 /// Re-reads stored files and compares them with the SHA-256 recorded when they were uploaded, to notice failing drives and
@@ -93,7 +35,7 @@ public sealed class IntegrityService(IMiraDbContext db, StorageService storage, 
             .OrderBy(f => f.RelativePath).Take(100)
             .Select(f => new IntegrityProblem(f.Id,
                 f.Backups.OrderBy(b => b.UploadedAt).Select(b => (Guid?)b.Id).FirstOrDefault(), f.OriginalName, f.RelativePath,
-                f.Backups.OrderBy(b => b.UploadedAt).Select(b => b.Device.Name).FirstOrDefault(), f.SizeBytes, f.Health, f.VerifiedAt))
+                f.Backups.OrderBy(b => b.UploadedAt).Select(b => b.Device.Name).FirstOrDefault(), f.SizeBytes, f.Health, f.VerifiedAt, f.MirrorPath != null))
             .ToListAsync(ct);
         int Count(FileHealth health) => counts.GetValueOrDefault(health);
         return new IntegrityDto(state.Run, Count(FileHealth.Healthy), Count(FileHealth.Unknown), Count(FileHealth.Missing), Count(FileHealth.Damaged), oldest, problems);

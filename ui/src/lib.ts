@@ -3,6 +3,11 @@ import { ApiError } from './api'
 import { isHostIdle, onHostIdleChange } from './hostState'
 import type { StorageAvailability } from './types'
 
+/** "1 file", "2 files" */
+export function countFiles(n: number): string {
+  return `${n.toLocaleString()} ${n === 1 ? 'file' : 'files'}`
+}
+
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null) return '—'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']

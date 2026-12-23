@@ -33,6 +33,7 @@ internal sealed class MiraRuntime(MiraHostOptions options, MiraPaths paths, Seri
     public StorageState Storage { get; } = new();
     public UploadLocks UploadLocks { get; } = new();
     public Mira.Application.Library.IntegrityState Integrity { get; } = new();
+    public Mira.Application.Library.MirrorState Mirror { get; } = new();
     public TimeProvider Clock { get; } = TimeProvider.System;
     public DateTime StartedAt { get; } = DateTime.UtcNow;
     public DeviceApiServer DeviceApi { get; set; } = null!;
@@ -46,6 +47,7 @@ internal sealed class MiraRuntime(MiraHostOptions options, MiraPaths paths, Seri
         services.AddSingleton(Storage);
         services.AddSingleton(UploadLocks);
         services.AddSingleton(Integrity);
+        services.AddSingleton(Mirror);
         services.AddSingleton(Clock);
         services.AddSingleton(DeviceApi);
 
