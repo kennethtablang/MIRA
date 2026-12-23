@@ -342,6 +342,137 @@ public sealed class MirrorTests : IAsyncLifetime
         await _host.StartAgainAsync();
     }
 
+    private sealed record PairingCode(string Code);
+
+    [Fact]
+    public async Task A_pairing_code_in_a_restored_copy_does_not_work()
+    {
+        _host.Shell = new CollectionTests.FakeShell(_host.Root);
+        await _host.RestartAsync();
+        var (phone, _) = await _host.PairDeviceAsync();
+        await UploadAsync(phone, "a.jpg", RandomBytes(500));
+        var code = (await ReadAsync<PairingCode>(await _host.Admin.PostAsync("/api/v1/devices/pairing", null))).Code;
+        await SaveDatabaseAsync();
+        await _host.StopAsync();
+        foreach (var file in Directory.GetFiles(_host.DataDirectory, "mira.db*"))
+        {
+            File.Delete(file);
+        }
+
+        await _host.StartAgainAsync();
+        await EnsureSuccess(await RestoreAsync(Assert.Single(await FindCopiesAsync())));
+        await _host.RestartAsync();
+        await using var db = _host.OpenDatabase();
+        Assert.True(await db.StoredFiles.AnyAsync());
+        Assert.Equal(1, await db.PairingSessions.CountAsync(p => p.UsedAt == null));
+        Assert.False(await db.PairingSessions.AnyAsync(p => p.UsedAt == null && p.CancelledAt == null));
+        using var stranger = _host.CreateDeviceClient("none");
+        await ReadProblemAsync(await stranger.PostAsJsonAsync("/api/v1/devices/pairing/complete",
+            new Mira.Application.Devices.CompletePairingRequest(code, "Stranger", Mira.Domain.Enums.DevicePlatform.Android, null), Json), HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task A_storage_folder_outside_its_drive_is_never_used()
+    {
+        await using var db = _host.OpenDatabase();
+        var destination = await db.StorageDestinations.AsNoTracking().Include(d => d.Volume).FirstAsync();
+        var locator = new Mira.Application.Storage.StorageLocator(_host.Volumes);
+        Assert.True(locator.Resolve(destination, probeWrite: false).IsAvailable);
+
+        // The same marker, but not on the drive: what a tampered database copy could point to.
+        var outside = Directory.CreateDirectory(Path.Combine(_host.Root, "outside")).FullName;
+        File.Copy(Path.Combine(_host.DestinationRoot, ".mira-destination.json"), Path.Combine(outside, ".mira-destination.json"));
+        foreach (var root in new[] { outside, Path.GetRelativePath(_host.Volume.RootPath, outside), @"\\server\share", "a\0b" })
+        {
+            destination.RelativeRoot = root;
+            Assert.Equal(Mira.Application.Storage.StorageAvailability.FolderMissing, locator.Resolve(destination, probeWrite: true).Availability);
+        }
+
+        Assert.False(Directory.Exists(Path.Combine(outside, ".mira")));
+    }
+
+    [Fact]
+    public async Task Copies_behind_links_or_with_side_files_are_not_offered()
+    {
+        var (phone, _) = await _host.PairDeviceAsync();
+        await UploadAsync(phone, "a.jpg", RandomBytes(500));
+        await SaveDatabaseAsync();
+        await _host.StopAsync();
+        foreach (var file in Directory.GetFiles(_host.DataDirectory, "mira.db*"))
+        {
+            File.Delete(file);
+        }
+
+        await _host.StartAgainAsync();
+        var copy = Assert.Single(DatabaseCopies(_host.DestinationRoot));
+        Assert.Single(await FindCopiesAsync());
+
+        File.WriteAllText(copy + "-journal", "x");
+        Assert.Empty(await FindCopiesAsync());
+        File.Delete(copy + "-journal");
+
+        // The database folder, and then the whole MIRA folder, only linked to from the drive.
+        foreach (var folder in new[] { Path.GetDirectoryName(copy)!, _host.DestinationRoot })
+        {
+            var elsewhere = Path.Combine(_host.Root, "elsewhere");
+            Directory.Move(folder, elsewhere);
+            await LinkAsync(folder, elsewhere);
+            Assert.True(Directory.Exists(folder));
+            Assert.Empty(await FindCopiesAsync());
+            Directory.Delete(folder); // the link only
+            Directory.Move(elsewhere, folder);
+        }
+
+        Assert.Single(await FindCopiesAsync());
+    }
+
+    [Fact]
+    public async Task Links_in_the_storage_folder_are_never_followed()
+    {
+        await using var db = _host.OpenDatabase();
+        var destination = await db.StorageDestinations.AsNoTracking().Include(d => d.Volume).FirstAsync();
+        var locator = new Mira.Application.Storage.StorageLocator(_host.Volumes);
+        var found = locator.Resolve(destination, probeWrite: false).Destination!;
+        var inside = Directory.CreateDirectory(Path.Combine(found.LibraryPath, "linked")).FullName;
+        Assert.Equal(Path.Combine(inside, "a.jpg"), found.GetLibraryFile("linked/a.jpg"));
+
+        var elsewhere = Path.Combine(_host.Root, "elsewhere");
+        Directory.Move(found.RootPath, elsewhere);
+        await LinkAsync(found.RootPath, elsewhere);
+        await ReadProblemAsync(await _host.Admin.PutAsJsonAsync("/api/v1/storage/destination",
+            new Mira.Application.Storage.SetDestinationRequest(VolumeId, "MIRA"), Json), HttpStatusCode.BadRequest);
+        Directory.Delete(found.RootPath); // the link only
+        Directory.Move(elsewhere, found.RootPath);
+        await _host.StopAsync(); // it would create the folders again while they are moved away
+
+        foreach (var folder in new[] { found.RootPath, Path.Combine(found.RootPath, ".mira"), found.LibraryPath, inside })
+        {
+            Directory.Move(folder, elsewhere);
+            await LinkAsync(folder, elsewhere);
+            if (folder == inside)
+            {
+                Assert.Throws<IOException>(() => found.GetLibraryFile("linked/a.jpg"));
+            }
+            else
+            {
+                Assert.Equal(Mira.Application.Storage.StorageAvailability.FolderMissing, locator.Resolve(destination, probeWrite: true).Availability);
+            }
+
+            Directory.Delete(folder); // the link only
+            Directory.Move(elsewhere, folder);
+        }
+
+        Assert.True(locator.Resolve(destination, probeWrite: true).IsAvailable);
+        await _host.StartAgainAsync();
+    }
+
+    private static async Task LinkAsync(string link, string target)
+    {
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true })!;
+        await process.WaitForExitAsync();
+        Assert.Equal(0, process.ExitCode);
+    }
+
     [Fact]
     public async Task A_delayed_restore_never_replaces_a_library_that_has_files_by_now()
     {

@@ -74,6 +74,7 @@ public sealed class DatabaseArchive(MiraDbContext db, MiraPaths paths, ILogger<D
                     BEGIN;
                     UPDATE Devices SET Status = 'Revoked', RevokedAt = $now WHERE Status <> 'Revoked';
                     UPDATE DeviceCredentials SET RevokedAt = $now WHERE RevokedAt IS NULL;
+                    UPDATE PairingSessions SET CancelledAt = $now WHERE UsedAt IS NULL AND CancelledAt IS NULL;
                     COMMIT;
                     """;
                 command.Parameters.AddWithValue("$now", now);

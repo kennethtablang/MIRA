@@ -21,6 +21,12 @@ public sealed partial class RecoveryService(IMiraDbContext db, IVolumeProvider v
 {
     private const int MaxPerFolder = 10;
 
+    /// <summary>
+    /// Links are never followed: the drive may come from someone else, and one that leads to a network path would make
+    /// Windows sign in to that server.
+    /// </summary>
+    private static readonly EnumerationOptions NoLinks = new() { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+
     [GeneratedRegex(@"^mira-\d{8}(-[0-9a-f]{8})?\.db$", RegexOptions.IgnoreCase)]
     private static partial Regex CopyName();
 
@@ -84,8 +90,8 @@ public sealed partial class RecoveryService(IMiraDbContext db, IVolumeProvider v
     {
         try
         {
-            return new DirectoryInfo(volume.RootPath).EnumerateDirectories().Select(d => d.Name).Prepend(string.Empty)
-                .Where(f => File.Exists(Path.Combine(volume.RootPath, f, ResolvedDestination.MarkerFileName))).ToList();
+            return new DirectoryInfo(volume.RootPath).EnumerateDirectories("*", NoLinks).Select(d => d.Name).Prepend(string.Empty)
+                .Where(f => IsPlain(Path.Combine(volume.RootPath, f, ResolvedDestination.MarkerFileName), directory: false)).ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -93,14 +99,29 @@ public sealed partial class RecoveryService(IMiraDbContext db, IVolumeProvider v
         }
     }
 
+    /// <summary>Exists and is not a link. Reading the attributes doesn't follow one.</summary>
+    private static bool IsPlain(string path, bool directory)
+    {
+        var info = new FileInfo(path);
+        return (int)info.Attributes != -1 && !info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.Attributes.HasFlag(FileAttributes.Directory) == directory;
+    }
+
     private static List<FileInfo> Copies(string root)
     {
         try
         {
-            var folder = new DirectoryInfo(Path.Combine(root, ".mira", "database"));
-            return folder.Exists
-                ? folder.EnumerateFiles("mira-*.db").Where(f => CopyName().IsMatch(f.Name)).OrderByDescending(f => f.LastWriteTimeUtc).Take(MaxPerFolder).ToList()
-                : [];
+            var folder = Path.Combine(root, ".mira", "database");
+            if (!IsPlain(Path.Combine(root, ".mira"), directory: true) || !IsPlain(folder, directory: true))
+            {
+                return [];
+            }
+
+            // SQLite would also open a journal beside the copy. MIRA's copies never have one.
+            var files = new DirectoryInfo(folder).GetFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0 });
+            return files.OfType<FileInfo>()
+                .Where(f => CopyName().IsMatch(f.Name) && !f.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+                            !files.Any(o => o.Name.StartsWith(f.Name + "-", StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(f => f.LastWriteTimeUtc).Take(MaxPerFolder).ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

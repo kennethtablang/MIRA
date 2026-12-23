@@ -63,6 +63,11 @@ public sealed class ResolvedDestination
             throw new InvalidOperationException("Resolved path escapes the storage library.");
         }
 
+        if (StorageLocator.HasLink(LibraryPath, full))
+        {
+            throw new IOException($"'{full}' is behind a link, which MIRA doesn't follow.");
+        }
+
         return full;
     }
 }
@@ -97,7 +102,18 @@ public sealed class StorageLocator(IVolumeProvider volumes)
                 return new(StorageAvailability.VolumeMissing, null, volume, $"The storage drive '{label}' is not connected.");
             }
 
-            var root = Path.Combine(volume.RootPath, destination.RelativeRoot);
+            // Checked before anything is opened: the folder may come from a restored database, and a network path would
+            // already sign in to a server when touched.
+            if (Within(volume.RootPath, destination.RelativeRoot) is not { } root)
+            {
+                return new(StorageAvailability.FolderMissing, null, volume, "The storage folder is not on its drive.");
+            }
+
+            if (HasLink(volume.RootPath, root) || OwnPaths.Any(p => HasLink(root, Path.Combine(root, p))))
+            {
+                return new(StorageAvailability.FolderMissing, null, volume, $"The storage folder '{root}' is or contains a link to another place, which MIRA doesn't follow.");
+            }
+
             if (!Directory.Exists(root))
             {
                 return new(StorageAvailability.FolderMissing, null, volume, $"The storage folder '{root}' no longer exists.");
@@ -120,6 +136,46 @@ public sealed class StorageLocator(IVolumeProvider volumes)
         {
             return new(StorageAvailability.VolumeMissing, null, null, $"The storage drive '{label}' could not be accessed: {ex.Message}");
         }
+    }
+
+    private static readonly string[] OwnPaths =
+        [ResolvedDestination.MarkerFileName, "Library", @".mira\staging", @".mira\thumbnails", @".mira\database", @".mira\damaged"];
+
+    /// <summary>
+    /// Whether anything below <paramref name="parent"/> on the way to <paramref name="path"/> is a symbolic link or junction.
+    /// Goes from the top down and stops at the first one, so none is followed. Cloud folders such as OneDrive's are no links.
+    /// </summary>
+    internal static bool HasLink(string parent, string path)
+    {
+        var current = parent;
+        foreach (var part in Path.GetRelativePath(parent, path).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries).Where(p => p != "."))
+        {
+            current = Path.Combine(current, part);
+            var info = new FileInfo(current);
+            if ((int)info.Attributes == -1)
+            {
+                return false; // nothing there
+            }
+
+            if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.LinkTarget is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string? Within(string volumeRoot, string relative)
+    {
+        if (relative.Contains('\0') || Path.IsPathRooted(relative))
+        {
+            return null;
+        }
+
+        var parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(volumeRoot)).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(parent, relative));
+        return (full + Path.DirectorySeparatorChar).StartsWith(parent, StringComparison.OrdinalIgnoreCase) ? full : null;
     }
 
     public static Guid? ReadMarker(string root)
