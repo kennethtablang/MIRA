@@ -175,7 +175,8 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   const showInFolder = (item: BackupItem) =>
     run('reveal', async () => {
       const { marked } = await api.post<{ marked: boolean }>(`/files/${item.fileId}/reveal`)
-      if (!marked && item.category !== 'Photo' && item.category !== 'Video')
+      // For every file: the type shown here comes from the phone and may be wrong.
+      if (!marked)
         throw new Error('This drive can’t mark files as untrusted, so Windows won’t warn you before opening this one. Only open it if you trust where it came from.')
       return undefined
     }, false)
