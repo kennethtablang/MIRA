@@ -351,6 +351,8 @@ public sealed class MirrorTests : IAsyncLifetime
         await _host.RestartAsync();
         var (phone, _) = await _host.PairDeviceAsync();
         await UploadAsync(phone, "a.jpg", RandomBytes(500));
+        await EnsureSuccess(await phone.PostAsJsonAsync("/api/v1/uploads",
+            new Mira.Application.Uploads.CreateUploadRequest("unfinished.jpg", 5, new string('a', 64), null, null, null, null), Json));
         var code = (await ReadAsync<PairingCode>(await _host.Admin.PostAsync("/api/v1/devices/pairing", null))).Code;
         await SaveDatabaseAsync();
         await _host.StopAsync();
@@ -366,6 +368,7 @@ public sealed class MirrorTests : IAsyncLifetime
         Assert.True(await db.StoredFiles.AnyAsync());
         Assert.Equal(1, await db.PairingSessions.CountAsync(p => p.UsedAt == null));
         Assert.False(await db.PairingSessions.AnyAsync(p => p.UsedAt == null && p.CancelledAt == null));
+        Assert.Equal(Mira.Domain.Enums.UploadStatus.Cancelled, (await db.UploadSessions.SingleAsync(u => u.FileName == "unfinished.jpg")).Status);
         using var stranger = _host.CreateDeviceClient("none");
         await ReadProblemAsync(await stranger.PostAsJsonAsync("/api/v1/devices/pairing/complete",
             new Mira.Application.Devices.CompletePairingRequest(code, "Stranger", Mira.Domain.Enums.DevicePlatform.Android, null), Json), HttpStatusCode.Unauthorized);
@@ -443,7 +446,23 @@ public sealed class MirrorTests : IAsyncLifetime
             new Mira.Application.Storage.SetDestinationRequest(VolumeId, "MIRA"), Json), HttpStatusCode.BadRequest);
         Directory.Delete(found.RootPath); // the link only
         Directory.Move(elsewhere, found.RootPath);
+
+        var other = Directory.CreateDirectory(Path.Combine(_host.Volume.RootPath, "Other")).FullName;
+        await LinkAsync(Path.Combine(other, ".mira"), Directory.CreateDirectory(elsewhere).FullName);
+        await ReadProblemAsync(await _host.Admin.PutAsJsonAsync("/api/v1/storage/destination",
+            new Mira.Application.Storage.SetDestinationRequest(VolumeId, "Other"), Json), HttpStatusCode.BadRequest);
+        Assert.Empty(Directory.GetFileSystemEntries(elsewhere));
+        Directory.Delete(Path.Combine(other, ".mira"));
         await _host.StopAsync(); // it would create the folders again while they are moved away
+
+        var id = Guid.NewGuid();
+        var thumbnail = found.GetThumbnailFile(id, "Grid");
+        Assert.NotNull(thumbnail);
+        Directory.CreateDirectory(found.ThumbnailsPath);
+        await LinkAsync(Path.GetDirectoryName(thumbnail)!, elsewhere);
+        Assert.Null(found.GetThumbnailFile(id, "Grid"));
+        Directory.Delete(Path.GetDirectoryName(thumbnail)!);
+        Directory.Delete(elsewhere);
 
         foreach (var folder in new[] { found.RootPath, Path.Combine(found.RootPath, ".mira"), found.LibraryPath, inside })
         {
@@ -466,9 +485,43 @@ public sealed class MirrorTests : IAsyncLifetime
         await _host.StartAgainAsync();
     }
 
-    private static async Task LinkAsync(string link, string target)
+    [Fact]
+    public async Task A_planted_temporary_file_is_not_written_through()
     {
-        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true })!;
+        var (phone, _) = await _host.PairDeviceAsync();
+        var file = await UploadAsync(phone, "a.jpg", RandomBytes(500));
+        await SetUpAsync();
+        File.Delete(Assert.Single(Copies())); // so that it is copied again, under the same temporary name
+        await using (var db = _host.OpenDatabase())
+        {
+            await db.StoredFiles.ExecuteUpdateAsync(s => s.SetProperty(f => f.MirrorPath, (string?)null));
+        }
+
+        var victim = Path.Combine(_host.Root, "victim.txt");
+        File.WriteAllText(victim, "mine");
+        var staging = Path.Combine(Path.GetDirectoryName(DatabaseFolder(_second.RootPath))!, "staging");
+        Directory.CreateDirectory(staging);
+        await LinkAsync(Path.Combine(staging, $"{file.FileId:N}.repair"), victim, "/H");
+        await LinkAsync(Path.Combine(staging, $"{file.FileId:N}.copy"), victim, "/H");
+        await RunAsync();
+        Assert.Single(Copies());
+        Assert.Equal("mine", File.ReadAllText(victim));
+
+        // The same when repairing towards the main drive.
+        File.Delete(Assert.Single(Originals()));
+        await CheckHealthAsync();
+        await LinkAsync(Path.Combine(_host.DestinationRoot, ".mira", "staging", $"{file.FileId:N}.repair"), victim, "/H");
+        await RunAsync("repair");
+        Assert.Single(Originals());
+        Assert.Equal("mine", File.ReadAllText(victim));
+    }
+
+    private static string DatabaseFolder(string volumeRoot) =>
+        Directory.GetDirectories(volumeRoot, "database", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }).Single();
+
+    private static async Task LinkAsync(string link, string target, string kind = "/J")
+    {
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink {kind} \"{link}\" \"{target}\"") { CreateNoWindow = true })!;
         await process.WaitForExitAsync();
         Assert.Equal(0, process.ExitCode);
     }

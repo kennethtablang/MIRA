@@ -108,10 +108,12 @@ public sealed class IntegrityService(IMiraDbContext db, StorageService storage, 
         }
 
         var destination = await storage.RequireDestinationAsync(file.StorageDestinationId, ct);
-        var info = new FileInfo(destination.GetLibraryFile(file.RelativePath));
         FileHealth health;
+        long length;
         try
         {
+            var info = new FileInfo(destination.GetLibraryFile(file.RelativePath));
+            length = info.Exists ? info.Length : 0;
             health = !info.Exists ? FileHealth.Missing
                 : info.Length != file.SizeBytes || !Crypto.HexEquals(await Crypto.HashFileAsync(info.FullName, ct), file.Sha256) ? FileHealth.Damaged
                 : FileHealth.Healthy;
@@ -132,6 +134,6 @@ public sealed class IntegrityService(IMiraDbContext db, StorageService storage, 
         var now = Now;
         await db.StoredFiles.Where(f => f.Id == fileId)
             .ExecuteUpdateAsync(s => s.SetProperty(f => f.Health, health).SetProperty(f => f.VerifiedAt, now), CancellationToken.None);
-        return (health == FileHealth.Missing ? 0 : info.Length, true);
+        return (length, true);
     }
 }

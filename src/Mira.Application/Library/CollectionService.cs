@@ -206,7 +206,10 @@ public sealed class CollectionService(IMiraDbContext db, StorageService storage,
                 DeleteFile(destination.GetLibraryFile(backup.StoredFile.RelativePath));
                 foreach (var size in Enum.GetValues<ThumbnailSize>())
                 {
-                    DeleteFile(destination.GetThumbnailFile(backup.StoredFileId, size.ToString()));
+                    if (destination.GetThumbnailFile(backup.StoredFileId, size.ToString()) is { } thumbnail)
+                    {
+                        DeleteFile(thumbnail);
+                    }
                 }
             }
             catch (Exception ex) when (ex is MiraException or IOException or UnauthorizedAccessException)

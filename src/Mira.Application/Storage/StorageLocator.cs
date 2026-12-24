@@ -45,10 +45,12 @@ public sealed class ResolvedDestination
     /// <summary>Generated images only: safe to delete at any time, they are made again on demand.</summary>
     public string ThumbnailsPath => Path.Combine(RootPath, ".mira", "thumbnails");
 
-    public string GetThumbnailFile(Guid fileId, string size)
+    /// <summary>Null if it is behind a link: then there is no cache for this file.</summary>
+    public string? GetThumbnailFile(Guid fileId, string size)
     {
         var name = fileId.ToString("N");
-        return Path.Combine(ThumbnailsPath, name[..2], $"{name}-{size.ToLowerInvariant()}.jpg");
+        var path = Path.Combine(ThumbnailsPath, name[..2], $"{name}-{size.ToLowerInvariant()}.jpg");
+        return StorageLocator.HasLink(RootPath, path) ? null : path;
     }
 
     public string GetStagingFile(Guid uploadId) => Path.Combine(StagingPath, $"{uploadId:N}.part");
@@ -109,7 +111,7 @@ public sealed class StorageLocator(IVolumeProvider volumes)
                 return new(StorageAvailability.FolderMissing, null, volume, "The storage folder is not on its drive.");
             }
 
-            if (HasLink(volume.RootPath, root) || OwnPaths.Any(p => HasLink(root, Path.Combine(root, p))))
+            if (HasLinks(volume.RootPath, root))
             {
                 return new(StorageAvailability.FolderMissing, null, volume, $"The storage folder '{root}' is or contains a link to another place, which MIRA doesn't follow.");
             }
@@ -140,6 +142,9 @@ public sealed class StorageLocator(IVolumeProvider volumes)
 
     private static readonly string[] OwnPaths =
         [ResolvedDestination.MarkerFileName, "Library", @".mira\staging", @".mira\thumbnails", @".mira\database", @".mira\damaged"];
+
+    /// <summary>Whether a storage folder, or one of the places MIRA uses in it, is a link.</summary>
+    internal static bool HasLinks(string volumeRoot, string root) => HasLink(volumeRoot, root) || OwnPaths.Any(p => HasLink(root, Path.Combine(root, p)));
 
     /// <summary>
     /// Whether anything below <paramref name="parent"/> on the way to <paramref name="path"/> is a symbolic link or junction.

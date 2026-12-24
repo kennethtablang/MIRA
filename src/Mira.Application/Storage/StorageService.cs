@@ -91,9 +91,9 @@ public sealed class StorageService(
             throw MiraException.Validation("The folder must be located on the selected volume.");
         }
 
-        if (StorageLocator.HasLink(volume.RootPath, root))
+        if (StorageLocator.HasLinks(volume.RootPath, root))
         {
-            throw MiraException.Validation("This folder is a link to another place. Choose the real folder instead.");
+            throw MiraException.Validation("This folder is or contains a link to another place. Choose the real folder instead.");
         }
 
         try

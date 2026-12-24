@@ -425,7 +425,10 @@ public sealed class MirrorService(
             File.Move(temp, target);
             foreach (var size in Enum.GetValues<ThumbnailSize>())
             {
-                TryDelete(main.GetThumbnailFile(fileId, size.ToString()));
+                if (main.GetThumbnailFile(fileId, size.ToString()) is { } thumbnail)
+                {
+                    TryDelete(thumbnail);
+                }
             }
 
             await SetHealthAsync(fileId, FileHealth.Healthy);
@@ -476,6 +479,11 @@ public sealed class MirrorService(
             var folder = Path.Combine(destination.RootPath, ".mira", "database");
             var owner = (await GetDatabaseIdAsync(ct)).ToString("N")[..8];
             var file = Path.Combine(folder, $"mira-{Now:yyyyMMdd}-{owner}.db");
+            if (StorageLocator.HasLink(destination.RootPath, file))
+            {
+                throw new IOException($"'{file}' is a link.");
+            }
+
             if (File.Exists(file) && !force)
             {
                 return;
@@ -543,6 +551,7 @@ public sealed class MirrorService(
     private static async Task<bool> CopyVerifiedAsync(string source, string temp, StoredFile file, CancellationToken ct)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(temp)!);
+        File.Delete(temp); // and never write into what is there: it could be a link to another file
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long size = 0;
         await using (var input = new FileStream(source, new FileStreamOptions
@@ -552,7 +561,7 @@ public sealed class MirrorService(
                      }))
         await using (var output = new FileStream(temp, new FileStreamOptions
                      {
-                         Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None, BufferSize = 0, Options = FileOptions.Asynchronous,
+                         Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, BufferSize = 0, Options = FileOptions.Asynchronous,
                      }))
         {
             var buffer = new byte[1024 * 1024];

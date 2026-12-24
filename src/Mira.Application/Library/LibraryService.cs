@@ -221,7 +221,10 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
         var cached = destination.GetThumbnailFile(fileId, size.ToString());
         try
         {
-            return await File.ReadAllBytesAsync(cached, ct);
+            if (cached is not null)
+            {
+                return await File.ReadAllBytesAsync(cached, ct);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -230,6 +233,11 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
 
         var image = await thumbnails.RenderJpegAsync(file.FullPath, size == ThumbnailSize.Grid ? 512 : 2048, ct)
                     ?? throw MiraException.NotFound(ErrorCodes.ThumbnailUnavailable, "The server can't make a preview of this file.");
+
+        if (cached is null)
+        {
+            return image;
+        }
 
         var temp = $"{cached}.{Guid.NewGuid():N}.tmp";
         try
@@ -281,9 +289,17 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
             throw;
         }
 
-        var path = destination.GetLibraryFile(file.RelativePath);
-        var info = new FileInfo(path);
-        if (!info.Exists || info.Length != file.SizeBytes)
+        string? path;
+        try
+        {
+            path = destination.GetLibraryFile(file.RelativePath);
+        }
+        catch (IOException)
+        {
+            path = null; // behind a link
+        }
+
+        if (path is null || new FileInfo(path) is not { Exists: true } info || info.Length != file.SizeBytes)
         {
             logger.LogError("Stored file {FileId} is missing or changed on disk at {Path}", fileId, file.RelativePath);
             throw MiraException.NotFound(ErrorCodes.FileNotFound, "The file is recorded but is missing from the storage drive.");
