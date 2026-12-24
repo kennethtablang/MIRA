@@ -207,6 +207,28 @@ public sealed class MirrorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_marker_can_be_replaced_while_the_monitor_reads_it()
+    {
+        using var stop = new CancellationTokenSource();
+        var readers = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                StorageLocator.ReadMarker(_second.RootPath);
+            }
+        })).ToArray();
+        for (var i = 0; i < 50; i++)
+        {
+            var id = Guid.NewGuid();
+            StorageLocator.WriteMarker(_second.RootPath, id, DateTime.UtcNow);
+            Assert.Equal(id, StorageLocator.ReadMarker(_second.RootPath));
+        }
+
+        await stop.CancelAsync();
+        await Task.WhenAll(readers);
+    }
+
+    [Fact]
     public async Task Unsuitable_drives_are_refused()
     {
         await ReadProblemAsync(await PutAsync(VolumeId, "Copy"), HttpStatusCode.BadRequest); // same drive

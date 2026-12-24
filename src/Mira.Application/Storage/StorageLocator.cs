@@ -193,7 +193,9 @@ public sealed class StorageLocator(IVolumeProvider volumes)
 
         try
         {
-            return JsonSerializer.Deserialize<Marker>(File.ReadAllText(path))?.DestinationId;
+            // Shared, so that the regular check never keeps the marker from being replaced.
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return JsonSerializer.Deserialize<Marker>(file)?.DestinationId;
         }
         catch (JsonException)
         {
@@ -209,12 +211,25 @@ public sealed class StorageLocator(IVolumeProvider volumes)
         }
 
         var path = Path.Combine(root, ResolvedDestination.MarkerFileName);
-        if (File.Exists(path))
+        var content = JsonSerializer.Serialize(new Marker(destinationId, now), new JsonSerializerOptions { WriteIndented = true });
+        for (var attempt = 1; ; attempt++)
         {
-            File.SetAttributes(path, FileAttributes.Normal); // Windows refuses to overwrite a hidden file
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.SetAttributes(path, FileAttributes.Normal); // Windows refuses to overwrite a hidden file
+                }
+
+                File.WriteAllText(path, content);
+                break;
+            }
+            catch (IOException) when (attempt < 5)
+            {
+                Thread.Sleep(50); // a virus scanner may have it open for a moment
+            }
         }
 
-        File.WriteAllText(path, JsonSerializer.Serialize(new Marker(destinationId, now), new JsonSerializerOptions { WriteIndented = true }));
         try
         {
             File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.Hidden);
