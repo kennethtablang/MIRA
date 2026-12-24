@@ -75,6 +75,9 @@ internal static class DesktopEndpoints
             return TypedResults.NoContent();
         });
 
+        files.MapGet("/{backupId:guid}/details", async (Guid backupId, DetailsService service, CancellationToken ct) =>
+            TypedResults.Ok(await service.GetAsync(backupId, ct)));
+
         files.MapPost("/{fileId:guid}/open", async (Guid fileId, LibraryService library, MiraRuntime runtime, CancellationToken ct) =>
         {
             var shell = Shell(runtime);

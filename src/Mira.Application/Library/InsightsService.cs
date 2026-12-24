@@ -14,7 +14,8 @@ public sealed record LargeFile(Guid FileId, Guid BackupId, string Name, string D
 /// <param name="Categories">Space on the drive: a file shared by two phones counts once.</param>
 /// <param name="Devices">What each phone has backed up: a shared file counts for both.</param>
 /// <param name="TrashBytes">Size of the trashed backups.</param>
-public sealed record UsageDto(IReadOnlyList<CategoryUsage> Categories, IReadOnlyList<DeviceUsage> Devices, IReadOnlyList<LargeFile> Largest, long TrashBytes);
+/// <param name="MonthlyBytes">What 30 days add at the recent pace. Null: too early to say.</param>
+public sealed record UsageDto(IReadOnlyList<CategoryUsage> Categories, IReadOnlyList<DeviceUsage> Devices, IReadOnlyList<LargeFile> Largest, long TrashBytes, long? MonthlyBytes = null);
 
 public enum AttentionLevel
 {
@@ -63,7 +64,29 @@ public sealed class InsightsService(IMiraDbContext db, StorageState storage, Tim
         return new UsageDto(
             categories.OrderByDescending(c => c.Bytes).Select(c => new CategoryUsage(c.Key, c.Files, c.Bytes)).ToList(),
             perDevice.OrderByDescending(d => d.Bytes).Select(d => new DeviceUsage(d.Key, names.GetValueOrDefault(d.Key, "Unknown device"), d.Files, d.Bytes)).ToList(),
-            largest, trash);
+            largest, trash, await GetMonthlyBytesAsync(ct));
+    }
+
+    /// <summary>
+    /// From the last three months. The first week is left out, because it holds everything that was already on the phone.
+    /// </summary>
+    private async Task<long?> GetMonthlyBytesAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (await db.StoredFiles.MinAsync(f => (DateTime?)f.CreatedAt, ct) is not { } first)
+        {
+            return null;
+        }
+
+        var from = first.AddDays(7) > now.AddDays(-90) ? first.AddDays(7) : now.AddDays(-90);
+        var days = (now - from).TotalDays;
+        if (days < 14)
+        {
+            return null;
+        }
+
+        var added = await db.StoredFiles.Where(f => f.CreatedAt >= from).SumAsync(f => (long?)f.SizeBytes, ct) ?? 0;
+        return (long)(added / days * 30);
     }
 
     public async Task<IReadOnlyList<AttentionItem>> GetAttentionAsync(DateTime serverStartedAt, CancellationToken ct)

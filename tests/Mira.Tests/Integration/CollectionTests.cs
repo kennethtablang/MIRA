@@ -309,6 +309,47 @@ public sealed class CollectionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Details_show_the_camera_and_where_the_file_is()
+    {
+        var (phone, _) = await _host.PairDeviceAsync();
+        using var stream = new MemoryStream();
+        using (var bitmap = new System.Drawing.Bitmap(40, 30))
+        {
+            foreach (var (id, text) in new[] { (271, "Canon\0"), (272, "Canon EOS 5D\0") })
+            {
+                var property = (System.Drawing.Imaging.PropertyItem)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(System.Drawing.Imaging.PropertyItem));
+                (property.Id, property.Type, property.Len, property.Value) = (id, 2, text.Length, System.Text.Encoding.ASCII.GetBytes(text));
+                bitmap.SetPropertyItem(property);
+            }
+
+            bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Jpeg);
+        }
+
+        var photo = await UploadAsync(phone, "a.jpg", stream.ToArray());
+        var text2 = await UploadAsync(phone, "b.txt", RandomBytes(50));
+        var details = await ReadAsync<FileDetailsDto>(await _host.Admin.GetAsync($"/api/v1/files/{photo.BackupId}/details"));
+        Assert.Equal(new Mira.Application.Abstractions.MediaDetails("Canon EOS 5D", 40, 30, null), details.Media);
+        Assert.EndsWith("a.jpg", details.Path);
+        Assert.Null((await ReadAsync<FileDetailsDto>(await _host.Admin.GetAsync($"/api/v1/files/{text2.BackupId}/details"))).Media);
+        Assert.Equal(HttpStatusCode.NotFound, (await _host.Admin.GetAsync($"/api/v1/files/{Guid.NewGuid()}/details")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync($"/api/v1/files/{photo.BackupId}/details")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Usage_tells_how_fast_the_library_grows_after_the_first_week()
+    {
+        var (phone, _) = await _host.PairDeviceAsync();
+        await UploadAsync(phone, "first.jpg", RandomBytes(5000));
+        var later = await UploadAsync(phone, "later.jpg", RandomBytes(900));
+        async Task<long?> Monthly() => (await ReadAsync<UsageDto>(await _host.Admin.GetAsync("/api/v1/usage"))).MonthlyBytes;
+        Assert.Null(await Monthly()); // too early to say
+
+        await using var db = _host.OpenDatabase();
+        await db.StoredFiles.Where(f => f.Id != later.FileId).ExecuteUpdateAsync(s => s.SetProperty(f => f.CreatedAt, DateTime.UtcNow.AddDays(-37)));
+        Assert.InRange((await Monthly())!.Value, 890, 900); // the first backup doesn't count
+    }
+
+    [Fact]
     public async Task Usage_counts_shared_files_once_on_the_drive_and_for_each_phone()
     {
         var (first, _) = await _host.PairDeviceAsync("First");

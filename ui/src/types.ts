@@ -249,6 +249,19 @@ export interface Usage {
   devices: { deviceId: string; name: string; files: number; bytes: number }[]
   largest: { fileId: string; backupId: string; name: string; deviceName: string; category: BackupItem['category']; sizeBytes: number }[]
   trashBytes: number
+  monthlyBytes: number | null
+}
+
+export interface FileDetails {
+  path: string
+  mimeType: string
+  uploadedAt: string
+  modifiedAt: string | null
+  health: 'Unknown' | 'Healthy' | 'Damaged' | 'Missing'
+  verifiedAt: string | null
+  copiedAt: string | null
+  albums: string[]
+  media: { camera: string | null; width: number | null; height: number | null; seconds: number | null } | null
 }
 
 export interface DesktopSettings {

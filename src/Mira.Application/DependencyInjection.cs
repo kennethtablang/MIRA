@@ -27,6 +27,7 @@ public static class DependencyInjection
         services.AddScoped<ImportService>();
         services.AddScoped<ExportService>();
         services.AddScoped<DateService>();
+        services.AddScoped<DetailsService>();
         services.AddScoped<InsightsService>();
         services.AddSingleton<StorageLocator>();
         return services;

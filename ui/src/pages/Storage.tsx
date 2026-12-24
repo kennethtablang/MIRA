@@ -9,6 +9,13 @@ import type { Destination, Mirror, Volume, Usage } from '../types'
 import { Alert, Meter, PageHeader, Panel, Readout, StatusTag } from '../hud/Hud'
 import { CapacityGauge } from '../hud/CapacityGauge'
 
+/** @param months How long the free space lasts at the recent pace. */
+function lasts(months: number): string {
+  if (months < 1) return 'The free space may last less than a month.'
+  if (months < 24) return `The free space lasts about ${Math.round(months) === 1 ? 'a month' : `${Math.round(months)} months`}.`
+  return months < 120 ? `The free space lasts about ${Math.round(months / 12)} years.` : 'The free space lasts for more than 10 years.'
+}
+
 export function StoragePage({ onChanged }: { onChanged: () => void }) {
   const volumes = useData(() => api.get<Volume[]>('/storage/volumes'), 5000)
   const usage = useData(() => api.get<Usage>('/usage'), 30000)
@@ -64,6 +71,9 @@ export function StoragePage({ onChanged }: { onChanged: () => void }) {
             <Readout label="Free">{formatBytes(st?.freeBytes)}</Readout>
             <Readout label="Total">{formatBytes(st?.totalBytes)}</Readout>
           </div>
+          {st?.freeBytes != null && !!usage.data?.monthlyBytes && (
+            <p className="muted small">Your library grows by about {formatBytes(usage.data.monthlyBytes)} a month. {lasts(st.freeBytes / usage.data.monthlyBytes)}</p>
+          )}
         </Panel>
 
         <div className="stack">

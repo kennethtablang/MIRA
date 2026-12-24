@@ -6,6 +6,7 @@ import type { Album, BackupItem, Device, MatchingFiles, Paged, TimelineMonth } f
 import { Alert, PageHeader } from '../hud/Hud'
 import { AlbumGrid } from '../hud/AlbumGrid'
 import { ExportStatus } from '../hud/ExportStatus'
+import { FileDetails } from '../hud/FileDetails'
 import { ImportPanel } from '../hud/ImportPanel'
 import { Pager } from '../hud/Pager'
 import { Thumb } from '../hud/Thumb'
@@ -517,6 +518,12 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
           position={`${((data!.page - 1) * data!.pageSize + openIndex + 1).toLocaleString()} of ${data!.totalCount.toLocaleString()}`}
           onPrevious={step(-1)}
           onNext={step(1)}
+          onKey={(key) => {
+            const item = items[openIndex]
+            if (busy || trash) return
+            if (key === 'Delete') void moveToTrash([item.backupId])
+            if (key === 'f') void act(item.isFavorite ? 'Unfavorite' : 'Favorite', [item.backupId])
+          }}
         >
           {trash ? (
             <button className="btn" disabled={!!busy} onClick={() => restore([items[openIndex].backupId])}>Restore</button>
@@ -525,10 +532,10 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
               <button className="btn btn-primary" disabled={!!busy} onClick={() => openFile(items[openIndex])}>{items[openIndex].category === 'Video' ? 'Play' : 'Open'}</button>
               <button className="btn" disabled={!!busy} onClick={() => showInFolder(items[openIndex])}>Show in folder</button>
               <button className="btn" disabled={!!busy} onClick={() => exportFiles([items[openIndex].backupId])}>Copy to folder</button>
-              <button className="btn" disabled={!!busy} onClick={() => act(items[openIndex].isFavorite ? 'Unfavorite' : 'Favorite', [items[openIndex].backupId])}>
+              <button className="btn" disabled={!!busy} title="Favorite (F)" onClick={() => act(items[openIndex].isFavorite ? 'Unfavorite' : 'Favorite', [items[openIndex].backupId])}>
                 {items[openIndex].isFavorite ? '♥ Favorite' : '♡ Favorite'}
               </button>
-              <button className="btn btn-danger" disabled={!!busy} onClick={() => moveToTrash([items[openIndex].backupId])}>Move to trash</button>
+              <button className="btn btn-danger" disabled={!!busy} title="Move to trash (Delete)" onClick={() => moveToTrash([items[openIndex].backupId])}>Move to trash</button>
             </>
           )}
           {notice && <span role="status" className={notice.tone === 'danger' ? 'tone-danger-text' : 'muted'}>{notice.tone === 'danger' ? notice.text : notice.text.split('. ')[0]}</span>}
@@ -538,20 +545,39 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   )
 }
 
-function Viewer({ item, position, busy, onClose, onPrevious, onNext, children }: {
+function Viewer({ item, position, busy, onClose, onPrevious, onNext, onKey, children }: {
   item: BackupItem
   position: string
   busy: boolean
   onClose: () => void
   onPrevious?: () => void
   onNext?: () => void
+  onKey: (key: string) => void
   children: ReactNode
 }) {
+  const [details, setDetails] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState<{ id: string; x: number; y: number }>()
   const zoomed = zoom?.id === item.backupId ? zoom : undefined
   const photo = item.category === 'Photo'
+  const toggleZoom = () => setZoom(zoomed ? undefined : { id: item.backupId, x: 50, y: 50 })
   useEffect(() => box.current?.focus(), [])
+
+  // On the window, because the focus is lost when the button that has it is disabled.
+  useEffect(() => {
+    function press(e: KeyboardEvent) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return
+      if (e.key === 'ArrowLeft') onPrevious?.()
+      else if (e.key === 'ArrowRight') onNext?.()
+      else if (e.repeat) return // holding a key must not trash one file after another
+      else if (e.key === 'Escape') onClose()
+      else if (e.key.toLowerCase() === 'i') setDetails((on) => !on)
+      else if (e.key.toLowerCase() === 'z' && photo) toggleZoom()
+      else onKey(e.key.length === 1 ? e.key.toLowerCase() : e.key)
+    }
+    window.addEventListener('keydown', press)
+    return () => window.removeEventListener('keydown', press)
+  })
 
   /** The point under the mouse stays under it, so moving the mouse moves around the photo. */
   function zoomTo(e: ReactMouseEvent<HTMLDivElement>) {
@@ -568,11 +594,6 @@ function Viewer({ item, position, busy, onClose, onPrevious, onNext, children }:
       aria-modal="true"
       aria-label={item.name}
       tabIndex={-1}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose()
-        if (e.key === 'ArrowLeft') onPrevious?.()
-        if (e.key === 'ArrowRight') onNext?.()
-      }}
     >
       <header className="viewer-bar">
         <div className="viewer-title">
@@ -580,11 +601,12 @@ function Viewer({ item, position, busy, onClose, onPrevious, onNext, children }:
           <span className="mono muted">{position} · {formatBytes(item.sizeBytes)} · {formatDate(item.originalCreatedAt ?? item.uploadedAt)} · {item.deviceName}</span>
         </div>
         <div className="actions">
-          {photo && <button className="btn" aria-pressed={!!zoomed} onClick={() => setZoom(zoomed ? undefined : { id: item.backupId, x: 50, y: 50 })}>{zoomed ? 'Fit' : 'Zoom'}</button>}
-          <button className="btn" onClick={onClose}>Close</button>
+          <button className="btn" aria-pressed={details} title="Details (I)" onClick={() => setDetails(!details)}>Details</button>
+          {photo && <button className="btn" aria-pressed={!!zoomed} title="Zoom (Z)" onClick={toggleZoom}>{zoomed ? 'Fit' : 'Zoom'}</button>}
+          <button className="btn" title="Close (Esc)" onClick={onClose}>Close</button>
         </div>
       </header>
-      <div className="viewer-stage">
+      <div className={`viewer-stage ${details ? 'with-details' : ''}`}>
         <button className="btn viewer-step" disabled={!onPrevious} onClick={onPrevious} aria-label="Previous file">◂</button>
         <div
           className={`viewer-photo ${photo ? (zoomed ? 'zoomed' : 'can-zoom') : ''}`}
@@ -595,6 +617,7 @@ function Viewer({ item, position, busy, onClose, onPrevious, onNext, children }:
           <Thumb fileId={item.fileId} size="Preview" fallback="No preview. Use Open or Show in folder." />
         </div>
         <button className="btn viewer-step" disabled={!onNext} onClick={onNext} aria-label="Next file">▸</button>
+        {details && <FileDetails backupId={item.backupId} />}
       </div>
       <footer className="viewer-bar viewer-actions" aria-busy={busy}>{children}</footer>
     </div>,
