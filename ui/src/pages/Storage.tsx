@@ -82,8 +82,12 @@ export function StoragePage({ onChanged }: { onChanged: () => void }) {
               <dd>
                 <StatusTag tone={tone === 'default' ? 'default' : tone}>{st.isLowSpace ? 'Low space' : storageLabel(st.availability)}</StatusTag>
               </dd>
-              <dt>Detail</dt>
-              <dd className="muted">{st.message}</dd>
+              {(st.availability !== 'Available' || st.isLowSpace) && (
+                <>
+                  <dt>Detail</dt>
+                  <dd className="muted">{st.message}</dd>
+                </>
+              )}
             </dl>
           )}
         </Panel>

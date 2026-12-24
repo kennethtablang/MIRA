@@ -1,4 +1,5 @@
 import { useEffect, useState, type MouseEvent } from 'react'
+import { FULL_NAME } from '../lib'
 import type { Tone } from './Hud'
 
 interface WebViewBridge {
@@ -81,13 +82,14 @@ export function NavBar<T extends string>({
 
   return (
     <header className={`navbar ${win.active ? '' : 'inactive'}`} onMouseDown={onBarMouseDown}>
-      <div className="nb-brand">
+      <div className="nb-brand" title={`MIRA: ${FULL_NAME}`}>
         <svg className="brand-mark" viewBox="0 0 100 100" aria-hidden>
           <ellipse cx="50" cy="50" rx="42" ry="15" transform="rotate(-20 50 50)" className="brand-orbit" />
           <path d="M50 16 L56.5 43.5 L84 50 L56.5 56.5 L50 84 L43.5 56.5 L16 50 L43.5 43.5 Z" className="brand-star" />
           <circle cx="89.5" cy="35.6" r="6.5" className="brand-star" />
         </svg>
         <span className="brand-name">MIRA</span>
+        <span className="brand-full">Memory Intelligence<br />and Retrieval Assistant</span>
       </div>
 
       <nav className="nb-tabs" aria-label="Main">

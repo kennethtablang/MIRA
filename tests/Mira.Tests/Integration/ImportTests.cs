@@ -51,7 +51,7 @@ public sealed class ImportTests : IAsyncLifetime
         (await ReadAsync<PagedResult<BackupItemDto>>(await phone.GetAsync("/api/v1/files" + query))).Items;
 
     /// <summary>A small JPEG with an EXIF "date taken".</summary>
-    private static byte[] Photo(string taken)
+    internal static byte[] Photo(string taken)
     {
         using var output = new MemoryStream();
         using (var bitmap = new Bitmap(16, 16))

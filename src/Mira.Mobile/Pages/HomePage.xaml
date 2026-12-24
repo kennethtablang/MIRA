@@ -12,7 +12,7 @@
       <!-- Header -->
       <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
         <Label Text="MIRA" Style="{StaticResource Title}" FontSize="26" />
-        <Label Grid.Row="1" Text="PERSONAL BACKUP NODE" Style="{StaticResource Eyebrow}" />
+        <Label Grid.Row="1" Text="Memory Intelligence and Retrieval Assistant" Style="{StaticResource Eyebrow}" />
         <HorizontalStackLayout Grid.Column="1" Grid.RowSpan="2" Spacing="8" VerticalOptions="Center">
           <Ellipse WidthRequest="10" HeightRequest="10" Fill="{Binding LinkColor}" VerticalOptions="Center" />
           <Label Text="{Binding LinkText}" Style="{StaticResource Mono}" TextColor="{Binding LinkColor}" VerticalOptions="Center"

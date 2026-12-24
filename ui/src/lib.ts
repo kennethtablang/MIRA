@@ -61,6 +61,8 @@ export function errorMessage(error: unknown): string {
 }
 
 /** Loads data and optionally re-polls it. Keeps the last good value while refreshing. */
+export const FULL_NAME = 'Memory Intelligence and Retrieval Assistant'
+
 export function useData<T>(load: () => Promise<T>, intervalMs?: number) {
   const [data, setData] = useState<T>()
   const [error, setError] = useState<string>()

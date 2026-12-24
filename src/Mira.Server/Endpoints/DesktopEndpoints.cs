@@ -45,10 +45,34 @@ internal static class DesktopEndpoints
             // Not tied to the request: once confirmed, leaving the page doesn't stop it half-way.
             TypedResults.Ok(new ChangedDto(await collections.EmptyTrashAsync(request.BackupIds, CancellationToken.None))));
 
-        files.MapPost("/export", async (BackupIdsRequest request, ExportService export, MiraRuntime runtime, CancellationToken ct) =>
+        files.MapPost("/date", async (ChangeDateRequest request, DateService service, CancellationToken ct) =>
+            TypedResults.Ok(await service.ChangeAsync(request, ct)));
+
+        files.MapGet("/ids", async ([AsParameters] FileQuery query, LibraryService library, CancellationToken ct) =>
+            TypedResults.Ok(await library.ListAllAsync(query, ct)));
+
+        files.MapGet("/export", (ExportState state) => TypedResults.Ok(state.Snapshot()));
+        files.MapPost("/export", async (ExportRequest request, ExportService service, MiraRuntime runtime, IServiceScopeFactory scopes, IHostApplicationLifetime lifetime) =>
         {
-            var folder = await Shell(runtime).PickFolderAsync("Copy files to");
-            return folder is null ? Results.NoContent() : Results.Ok(await export.CopyAsync(request.BackupIds, folder, ct));
+            service.Check(request);
+            // The folder always comes from the Windows dialog, never from the request.
+            if (await Shell(runtime).PickFolderAsync("Copy files to") is not { } folder)
+            {
+                return Results.NoContent();
+            }
+
+            await StartAsync(scopes, services => Task.FromResult(services.GetRequiredService<ExportService>().Prepare(request, folder, lifetime.ApplicationStopping)));
+            return Results.Accepted();
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(32 * 1024 * 1024)); // the ids of a whole library
+        files.MapPost("/export/stop", (ExportState state) =>
+        {
+            state.Stop();
+            return TypedResults.NoContent();
+        });
+        files.MapDelete("/export", (ExportService service) =>
+        {
+            service.Forget();
+            return TypedResults.NoContent();
         });
 
         files.MapPost("/{fileId:guid}/open", async (Guid fileId, LibraryService library, MiraRuntime runtime, CancellationToken ct) =>
@@ -144,25 +168,7 @@ internal static class DesktopEndpoints
         });
         import.MapPost("/start", async (ImportRequest request, IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, CancellationToken ct) =>
         {
-            var scope = scopes.CreateAsyncScope();
-            Func<Task> work;
-            try
-            {
-                work = await scope.ServiceProvider.GetRequiredService<ImportService>().PrepareAsync(request, ct, lifetime.ApplicationStopping);
-            }
-            catch
-            {
-                await scope.DisposeAsync();
-                throw;
-            }
-
-            _ = Task.Run(async () =>
-            {
-                await using (scope)
-                {
-                    await work();
-                }
-            });
+            await StartAsync(scopes, services => services.GetRequiredService<ImportService>().PrepareAsync(request, ct, lifetime.ApplicationStopping));
             return TypedResults.Accepted((string?)null);
         });
         import.MapPost("/stop", (ImportState state) =>
@@ -197,6 +203,30 @@ internal static class DesktopEndpoints
             await using var scope = scopes.CreateAsyncScope();
             await job(scope.ServiceProvider.GetRequiredService<MirrorService>(), lifetime.ApplicationStopping);
         });
+
+    /// <summary>Prepares a long job, so that problems are reported at once, and lets it run after the request has ended.</summary>
+    private static async Task StartAsync(IServiceScopeFactory scopes, Func<IServiceProvider, Task<Func<Task>>> prepare)
+    {
+        var scope = scopes.CreateAsyncScope();
+        Func<Task> work;
+        try
+        {
+            work = await prepare(scope.ServiceProvider);
+        }
+        catch
+        {
+            await scope.DisposeAsync();
+            throw;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            await using (scope)
+            {
+                await work();
+            }
+        });
+    }
 
     private static IDesktopShell Shell(MiraRuntime runtime) =>
         runtime.Options.Shell ?? throw MiraException.Validation("This is only available in the MIRA desktop app.");

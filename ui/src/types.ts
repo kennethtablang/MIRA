@@ -157,10 +157,18 @@ export interface Album {
   createdAt: string
 }
 
-export interface ExportResult {
-  folder: string
+export interface ExportProgress {
+  folder: string | null
   copied: number
+  already: number
+  failedCount: number
   failed: string[]
+  run: Integrity['run']
+}
+
+export interface MatchingFiles {
+  backupIds: string[]
+  deviceIds: string[]
 }
 
 export interface Integrity {

@@ -275,9 +275,8 @@ public sealed class CollectionTests : IAsyncLifetime
         var photo = await UploadAsync(phone, "a.jpg", content);
         var program = await UploadAsync(phone, "tool.exe", RandomBytes(400));
 
-        var result = await ReadAsync<ExportResultDto>(
-            await _host.Admin.PostAsJsonAsync("/api/v1/files/export", new BackupIdsRequest([photo.BackupId]), Json));
-        Assert.Equal(1, result.Copied);
+        var result = await ExportTests.ExportAsync(_host, [photo.BackupId]);
+        Assert.Equal((1, 0, 0), (result.Copied, result.Already, result.FailedCount));
         Assert.Equal("already here", File.ReadAllText(Path.Combine(export, "a.jpg")));
         Assert.Equal(content, File.ReadAllBytes(Path.Combine(export, "a (2).jpg")));
 

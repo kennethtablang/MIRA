@@ -24,6 +24,9 @@ public sealed record FileQuery(
     /// <summary>True: what is in the trash. Otherwise trashed files are left out.</summary>
     bool? Trash = null);
 
+/// <summary>Every file matching a query, for doing something with all of them.</summary>
+public sealed record MatchingFilesDto(IReadOnlyList<Guid> BackupIds, IReadOnlyList<Guid> DeviceIds);
+
 /// <summary>How many files were taken in one month.</summary>
 public sealed record TimelineMonth(int Year, int Month, int Count);
 
@@ -110,6 +113,14 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
             .ToDictionaryAsync(b => b.BackupId, ct);
         var items = ids.Where(found.ContainsKey).Select(id => found[id]).ToList(); // one may have been deleted in between
         return new PagedResult<BackupItemDto>(items, page.SafePage, page.SafePageSize, total);
+    }
+
+    /// <summary>What <see cref="ListBackupsAsync"/> would list on all its pages together, newest first.</summary>
+    public async Task<MatchingFilesDto> ListAllAsync(FileQuery query, CancellationToken ct)
+    {
+        var all = await Filter(query, null).OrderByDescending(b => b.OriginalCreatedAt ?? b.UploadedAt).ThenBy(b => b.Id)
+            .Select(b => new { b.Id, b.DeviceId }).ToListAsync(ct);
+        return new MatchingFilesDto(all.Select(b => b.Id).ToList(), all.Select(b => b.DeviceId).Distinct().ToList());
     }
 
     /// <summary>The months that have files matching the query, newest first, for jumping to a date.</summary>
@@ -308,13 +319,18 @@ public sealed class LibraryService(IMiraDbContext db, StorageService storage, IT
         return (new FileDownload(path, file.MimeType, name, file.SizeBytes), destination);
     }
 
-    public async Task<PagedResult<HistoryItemDto>> ListHistoryAsync(Guid? deviceId, int pageNumber, int pageSize, CancellationToken ct)
+    public async Task<PagedResult<HistoryItemDto>> ListHistoryAsync(Guid? deviceId, bool problems, int pageNumber, int pageSize, CancellationToken ct)
     {
         var page = new PageRequest(pageNumber, pageSize);
         var q = db.UploadHistory.AsNoTracking().AsQueryable();
         if (deviceId is not null)
         {
             q = q.Where(h => h.DeviceId == deviceId);
+        }
+
+        if (problems)
+        {
+            q = q.Where(h => h.Outcome == UploadOutcome.Failed || h.Outcome == UploadOutcome.Expired);
         }
 
         var total = await q.CountAsync(ct);

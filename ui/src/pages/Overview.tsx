@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
 import { api } from '../api'
 import type { PageId } from '../App'
-import { formatAgo, formatBytes, storageLabel, useData } from '../lib'
+import { FULL_NAME, formatAgo, formatBytes, storageLabel, useData } from '../lib'
 import type { AttentionItem, BackupItem, Device, HistoryItem, Paged, ServerStatus, Stats, Usage } from '../types'
 import { Alert, Meter, Panel, StatusTag } from '../hud/Hud'
 import type { View } from './Library'
 import { RecoveryPanel } from '../hud/Recovery'
 import { ServerCore } from '../hud/ServerCore'
-import { TelemetryLog } from '../hud/TelemetryLog'
+import { ActivityList } from '../hud/ActivityList'
 import { Thumb } from '../hud/Thumb'
 import { UsageBars } from '../hud/UsageBars'
 
@@ -55,6 +55,7 @@ export function Overview({ status, statusError, onNavigate, onOpenPhoto }: { sta
       <section className={`hero tone-${verdict.tone}`}>
         <ServerCore state={link?.state} />
         <div className="hero-body">
+          <span className="hero-eyebrow">MIRA · {FULL_NAME}</span>
           <h1>{verdict.title}</h1>
           <p>{verdict.text}</p>
           {verdict.action && <div className="actions">{verdict.action}</div>}
@@ -109,8 +110,8 @@ export function Overview({ status, statusError, onNavigate, onOpenPhoto }: { sta
           )}
         </Panel>
 
-        <Panel title="Recent uploads" actions={<button className="btn btn-ghost" onClick={() => onNavigate('activity')}>Full log</button>}>
-          <TelemetryLog items={recent.data?.items ?? []} emptyText="No uploads yet" compact />
+        <Panel title="Recent uploads" actions={<button className="btn btn-ghost" onClick={() => onNavigate('activity')}>All activity</button>}>
+          <ActivityList items={recent.data?.items ?? []} emptyText="No uploads yet" compact />
         </Panel>
       </div>
     </>

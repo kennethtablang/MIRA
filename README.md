@@ -1,4 +1,4 @@
-# MIRA
+# MIRA: Memory Intelligence and Retrieval Assistant
 
 Self-hosted personal backup server: phones back up to a drive attached to your Windows PC.
 See the SRS (v1.1) for requirements. This repository implements **Phase 1** (Windows server foundation), the desktop
@@ -79,6 +79,17 @@ Devices only ever see their own backups.
   deleted until the owner empties the trash on the PC, so a lost phone can't wipe its backups by trashing and waiting. A file that another phone also backed
   up is kept until nobody uses it. Backing a file up again takes it out of the trash.
 
+## Copying files out of the library
+
+`ExportService` (Library › Copy to folder) copies any number of files to a folder in the background, optionally sorted into
+folders such as `2015\2015-03`. It never overwrites a file. One with the same content is skipped, so copying again to the same
+folder only adds what is missing, also after it was stopped. "Select all" gets the matching files from `/files/ids`.
+
+## Correcting dates
+
+`DateService` (Library › Change date) sets the day for the chosen files and keeps their time of day, or restores the
+original one: from the file, otherwise as it was uploaded. Only the record changes, never the file, so its hash stays valid.
+
 ## Adding files from the PC
 
 `ImportService` (Library › Add files from this PC) adds a folder on the PC to a phone's library, optionally to an album. It uses the
@@ -142,7 +153,7 @@ falls back to another drive (BR-004).
 ## Develop
 
 ```powershell
-dotnet test                                   # 111 tests, including end-to-end upload and crash recovery
+dotnet test                                   # 115 tests, including end-to-end upload and crash recovery
 dotnet run --project src/Mira.Desktop         # Debug: Data\ next to the exe, Swagger on both hosts at /swagger
 ```
 
@@ -156,7 +167,7 @@ The building blocks are in `ui/src/hud/`:
 
 * `Panel` and `Alert`: chamfered glass panels with an even-odd clip-path outline and `[ ]` corner brackets.
 * `ServerCore`: rotating rings that freeze when the server is not running.
-* `CapacityGauge`, `Radar` and `TelemetryLog`.
+* `CapacityGauge`, `Radar` and `ActivityList`.
 
 **Window chrome:** there is no Windows title bar. `MainWindow` uses `WindowChrome` and keeps the default
 `WindowStyle` on purpose: that preserves drag-to-restore, Aero Snap and the taskbar entry. The web `NavBar`

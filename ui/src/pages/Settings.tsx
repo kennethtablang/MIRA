@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
-import { errorMessage, formatDate } from '../lib'
+import { FULL_NAME, errorMessage, formatDate } from '../lib'
 import type { ServerStatus } from '../types'
 import { BackgroundPanel } from '../hud/FileHealth'
 import { UpdatePanel } from '../hud/Updates'
@@ -79,6 +79,8 @@ export function SettingsPage({ status, onChanged }: { status?: ServerStatus; onC
 
       <Panel title="Application data">
         <dl className="facts">
+          <dt>Name</dt>
+          <dd>MIRA, {FULL_NAME}</dd>
           <dt>Data folder</dt>
           <dd className="mono wrap">{status?.dataDirectory ?? '…'}</dd>
           <dt>Build</dt>

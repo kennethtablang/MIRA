@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { errorMessage, formatBytes, formatDate, useData } from '../lib'
-import type { Album, BackupItem, Device, ExportResult, Paged, TimelineMonth } from '../types'
-import { Alert, PageHeader, Panel } from '../hud/Hud'
+import type { Album, BackupItem, Device, MatchingFiles, Paged, TimelineMonth } from '../types'
+import { Alert, PageHeader } from '../hud/Hud'
+import { ExportStatus } from '../hud/ExportStatus'
 import { ImportPanel } from '../hud/ImportPanel'
+import { Pager } from '../hud/Pager'
 import { Thumb } from '../hud/Thumb'
 
 export type View = 'media' | 'documents' | 'all' | 'favorites' | 'memories' | 'trash'
@@ -19,6 +21,7 @@ const views: { id: View; label: string; query: string }[] = [
 const badges: Record<BackupItem['category'], string> = { Photo: 'IMG', Video: 'VID', Audio: 'AUD', Document: 'DOC', Other: 'BIN' }
 const PAGE_SIZE = 60
 const TRASH_DAYS = 30
+const BATCH = 500 // the most files the server changes in one request
 
 const dayTitle = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
 const dayTitleWithYear = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
@@ -44,6 +47,8 @@ function groupByDay(items: BackupItem[], byDay: boolean): { title?: string; item
   }
   return groups
 }
+
+const localDay = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 
 // A period is "2011" or "2011-7", in local time.
 const monthName = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
@@ -87,9 +92,14 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   const [page, setPage] = useState(1)
   const [data, setData] = useState<Paged<BackupItem>>()
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  // The phones of a selection that goes beyond this page.
+  const [allOwners, setAllOwners] = useState<string[]>()
+  const [dating, setDating] = useState(false)
+  const [day, setDay] = useState('')
+  const [byMonth, setByMonth] = useState(false)
   const [open, setOpen] = useState(start?.open)
   const [busy, setBusy] = useState<string>()
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState<'purge' | 'trash'>()
   const [notice, setNotice] = useState<{ tone: 'info' | 'danger'; title: string; text: string }>()
   const [version, setVersion] = useState(0)
   const [importing, setImporting] = useState(false)
@@ -130,8 +140,10 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
         if (!current) return
         setData(Array.isArray(result) ? { items: result, page: 1, pageSize: Math.max(1, result.length), totalCount: result.length, hasMore: false } : result)
         setSelected(new Set())
-        setConfirming(false)
+        setAllOwners(undefined)
+        setConfirming(undefined)
         setNaming(undefined)
+        setDating(false)
       },
       (e) => current && setNotice({ tone: 'danger', title: 'Library unavailable', text: errorMessage(e) }),
     )
@@ -167,7 +179,32 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
     else if (!next.delete(id)) next.add(id)
     lastToggled.current = id
     setSelected(next)
-    setConfirming(false)
+    if (next.size === 0) setAllOwners(undefined)
+    setConfirming(undefined)
+  }
+
+  const shown = useRef(query)
+  useEffect(() => {
+    shown.current = query
+  }, [query])
+
+  /** Every file of this view and its filters, on all pages. */
+  const selectAll = () =>
+    run('select', async () => {
+      const asked = query
+      const all = await api.get<MatchingFiles>(`/files/ids?${filter}${periodQuery(period)}`)
+      if (shown.current !== asked) return undefined // the page shows something else by now
+      setSelected(new Set(all.backupIds))
+      setAllOwners(all.deviceIds)
+      setConfirming(undefined)
+      return undefined
+    }, false)
+
+  /** Sends a large selection in parts and adds up what changed. */
+  async function inBatches(ids: string[], send: (part: string[]) => Promise<{ changed: number }>): Promise<number> {
+    let changed = 0
+    for (let i = 0; i < ids.length; i += BATCH) changed += (await send(ids.slice(i, i + BATCH))).changed
+    return changed
   }
 
   async function run(name: string, action: () => Promise<string | undefined>, reload = true) {
@@ -196,7 +233,7 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   const count = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'file' : 'files'}`
   const act = (action: string, ids: string[], done?: (n: number) => string) =>
     run(action, async () => {
-      const { changed } = await api.post<{ changed: number }>('/files/actions', { backupIds: ids, action })
+      const changed = await inBatches(ids, (part) => api.post('/files/actions', { backupIds: part, action }))
       if (action === 'Trash' || action === 'Restore') setOpen(undefined)
       return done?.(changed)
     })
@@ -205,14 +242,13 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   const restore = (ids: string[]) => act('Restore', ids, (n) => `${count(n)} restored.`)
   const exportFiles = (ids: string[]) =>
     run('export', async () => {
-      const result = await api.post<ExportResult | undefined>('/files/export', { backupIds: ids })
-      if (!result) return undefined
-      if (result.failed.length > 0) throw new Error(`${count(result.copied)} copied, but these failed: ${result.failed.slice(0, 10).join(', ')}`)
-      return `${count(result.copied)} copied to ${result.folder}`
+      await api.post('/files/export', { backupIds: ids, byMonth: byMonth && ids.length > 1 }) // ExportStatus shows the rest
+      return undefined
     }, false)
   const purge = (ids: string[] | null) =>
     run('purge', async () => {
-      const { changed } = await api.post<{ changed: number }>('/files/trash/empty', { backupIds: ids })
+      const empty = (part: string[] | null) => api.post<{ changed: number }>('/files/trash/empty', { backupIds: part })
+      const changed = ids ? await inBatches(ids, empty) : (await empty(null)).changed
       return `${count(changed)} deleted for good.`
     })
   const openFile = (item: BackupItem) => run('open', () => api.post<undefined>(`/files/${item.fileId}/open`), false)
@@ -225,15 +261,24 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
       return undefined
     }, false)
 
+  const changeDate = (ids: string[], date: string | null) =>
+    run('date', async () => {
+      const changed = await inBatches(ids, (part) => api.post('/files/date', { backupIds: part, date }))
+      setDating(false)
+      if (changed > 0) return `The date of ${count(changed)} was changed. The files themselves stay as they are.`
+      return date ? 'They already have this date.' : 'They already have their original date.'
+    })
+
   const addToAlbum = (target: { id: string; name: string }, ids: string[]) =>
     run('album', async () => {
-      const { changed } = await api.post<{ changed: number }>(`/albums/${target.id}/items`, { backupIds: ids })
+      const changed = await inBatches(ids, (part) => api.post(`/albums/${target.id}/items`, { backupIds: part }))
       setSelected(new Set())
+      setAllOwners(undefined)
       return changed === 0 ? `Already in ${target.name}.` : `${count(changed)} added to ${target.name}.`
     }, false).then(() => albums.refresh())
   const removeFromAlbum = (ids: string[]) =>
     run('album', async () => {
-      const { changed } = await api.post<{ changed: number }>(`/albums/${album}/items`, { backupIds: ids, remove: true })
+      const changed = await inBatches(ids, (part) => api.post(`/albums/${album}/items`, { backupIds: part, remove: true }))
       return `${count(changed)} removed from the album. They are still in the library.`
     })
   const deleteAlbum = () =>
@@ -263,22 +308,23 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   }
 
   const ids = [...selected]
-  const owners = [...new Set(items.filter((i) => selected.has(i.backupId)).map((i) => i.deviceId))]
+  const owners = allOwners ?? [...new Set(items.filter((i) => selected.has(i.backupId)).map((i) => i.deviceId))]
 
   return (
     <div ref={top}>
-      <PageHeader title="Library" subtitle="Everything your phones have backed up to this computer." />
+      <PageHeader title="Library" actions={!importing && <button className="btn btn-primary" onClick={() => setImporting(true)}>Add files from this PC</button>} />
 
       {importing && <ImportPanel devices={devices.data ?? []} onChanged={imported} onClose={() => setImporting(false)} />}
 
-      <div className="lib-bar">
-        <div className="lib-views" role="group" aria-label="Show">
+        <div className="tabs" role="group" aria-label="Show">
           {views.map((v) => (
-            <button key={v.id} className={`btn btn-small ${view === v.id ? 'btn-primary' : ''}`} aria-pressed={view === v.id} onClick={() => change(() => { setView(v.id); setPeriod('') })}>
+            <button key={v.id} className="tab" aria-pressed={view === v.id} onClick={() => change(() => { setView(v.id); setPeriod('') })}>
               {v.label}
             </button>
           ))}
         </div>
+      {view !== 'memories' && <div className="lib-bar">
+        <input type="search" aria-label="Search file names" placeholder="Search file names" value={text} onChange={(e) => setText(e.target.value)} />
         <select aria-label="Phone" value={device} onChange={(e) => change(() => { setDevice(e.target.value); setAlbum(''); setPeriod('') })}>
           <option value="">All phones</option>
           {devices.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -289,7 +335,6 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
             <option key={a.id} value={a.id}>{a.name} ({a.count}) · {a.deviceName}</option>
           ))}
         </select>
-        {view !== 'memories' && (
           <select aria-label="Date" value={period} onChange={(e) => change(() => setPeriod(e.target.value))}>
             <option value="">Any date</option>
             {period && !hasPeriod(timeline, period) && <option value={period}>{periodName(period)} (0)</option>}
@@ -303,28 +348,23 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
               )
             })}
           </select>
-        )}
-        {!importing && <button className="btn btn-small" onClick={() => setImporting(true)}>Add files from this PC</button>}
-        <input type="search" aria-label="Search file names" placeholder="Search file names" value={text} onChange={(e) => setText(e.target.value)} />
-      </div>
+      </div>}
 
+      <ExportStatus />
       {notice && <Alert tone={notice.tone} title={notice.title} action={<button className="btn" onClick={() => setNotice(undefined)}>Dismiss</button>}>{notice.text}</Alert>}
 
-      <Panel
-        title={selected.size > 0 ? `${selected.size} selected` : views.find((v) => v.id === view)!.label}
-        tag={data ? `${data.totalCount.toLocaleString()} FILES` : 'LIB-02'}
-        actions={
-          <div className="pager">
-            <button className="btn btn-small" disabled={page <= 1} onClick={() => go(page - 1)}>◂ Previous</button>
-            <span className="mono muted">{page}/{pages}</span>
-            <button className="btn btn-small" disabled={!data?.hasMore} onClick={() => go(page + 1)}>Next ▸</button>
-          </div>
-        }
-      >
-        <div className="lib-actions">
-          <button className="btn btn-small" disabled={items.length === 0} onClick={() => setSelected(new Set(selected.size === items.length ? [] : items.map((i) => i.backupId)))}>
-            {selected.size > 0 && selected.size === items.length ? 'Clear selection' : 'Select page'}
+        <div className={`sticky-bar ${ids.length > 0 ? 'active' : ''}`}>
+          <span className="bar-title" aria-live="polite">{ids.length > 0 ? `${ids.length.toLocaleString()} selected` : data ? count(data.totalCount) : 'Loading…'}</span>
+          <button className="btn btn-small" disabled={items.length === 0} onClick={() => {
+            setSelected(new Set(selected.size >= items.length ? [] : items.map((i) => i.backupId)))
+            setAllOwners(undefined)
+            setConfirming(undefined)
+          }}>
+            {selected.size > 0 && selected.size >= items.length ? 'Clear selection' : 'Select page'}
           </button>
+          {data && data.totalCount > items.length && selected.size < data.totalCount && (
+            <button className="btn btn-small" disabled={!!busy} onClick={selectAll}>Select all {data.totalCount.toLocaleString()}</button>
+          )}
           {ids.length > 0 && !trash && (
             <>
               {owners.length === 1 ? (
@@ -333,6 +373,7 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
                   if (target) void addToAlbum(target, ids)
                   else {
                     setName('')
+                    setDating(false)
                     setNaming('create')
                   }
                 }}>
@@ -344,11 +385,18 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
                 <span className="muted small">Albums hold files from one phone</span>
               )}
               {album && <button className="btn btn-small" disabled={!!busy} onClick={() => removeFromAlbum(ids)}>Remove from album</button>}
-              <button className="btn btn-small" disabled={!!busy} onClick={() => exportFiles(ids)}>{busy === 'export' ? 'Copying…' : 'Copy to folder'}</button>
+              <button className="btn btn-small" disabled={!!busy} onClick={() => exportFiles(ids)}>{busy === 'export' ? 'Choosing…' : 'Copy to folder'}</button>
+              {ids.length > 1 && (
+                <label className="check" title="Such as 2015\\2015-03, by the date a photo was taken">
+                  <input type="checkbox" checked={byMonth} onChange={(e) => setByMonth(e.target.checked)} />
+                  In folders by month
+                </label>
+              )}
               <button className="btn btn-small" disabled={!!busy} onClick={() => act(view === 'favorites' ? 'Unfavorite' : 'Favorite', ids)}>
                 {view === 'favorites' ? 'Remove favorite' : 'Favorite'}
               </button>
-              <button className="btn btn-small btn-danger" disabled={!!busy} onClick={() => moveToTrash(ids)}>Move to trash</button>
+              {!dating && <button className="btn btn-small" disabled={!!busy} onClick={() => { setDay(''); setNaming(undefined); setDating(true) }}>Change date</button>}
+              <button className="btn btn-small btn-danger" disabled={!!busy} onClick={() => (ids.length > PAGE_SIZE ? setConfirming('trash') : void moveToTrash(ids))}>Move to trash</button>
             </>
           )}
           {ids.length > 0 && trash && <button className="btn btn-small" disabled={!!busy} onClick={() => restore(ids)}>Restore</button>}
@@ -365,8 +413,16 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
               <button type="button" className="btn btn-small" onClick={() => setNaming(undefined)}>Cancel</button>
             </form>
           )}
+          {dating && ids.length > 0 && (
+            <form className="name-form" onSubmit={(e) => { e.preventDefault(); void changeDate(ids, day) }}>
+              <input type="date" autoFocus aria-label="Date taken" min="1826-01-01" max={localDay(new Date())} value={day} onChange={(e) => setDay(e.target.value)} />
+              <button className="btn btn-small btn-primary" disabled={!!busy || !day}>{busy === 'date' ? 'Changing…' : `Set for ${count(ids.length)}`}</button>
+              <button type="button" className="btn btn-small" disabled={!!busy} title="The date in the photo itself, otherwise the one it was backed up with" onClick={() => changeDate(ids, null)}>Original date</button>
+              <button type="button" className="btn btn-small" onClick={() => setDating(false)}>Cancel</button>
+            </form>
+          )}
           {trash && items.length > 0 && !confirming && (
-            <button className="btn btn-small btn-danger" disabled={!!busy} onClick={() => setConfirming(true)}>
+            <button className="btn btn-small btn-danger" disabled={!!busy} onClick={() => setConfirming('purge')}>
               {ids.length > 0 ? 'Delete for good' : 'Empty trash'}
             </button>
           )}
@@ -378,9 +434,18 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
               <button className="btn btn-small btn-danger" disabled={!!busy} onClick={() => purge(ids.length > 0 ? ids : null)}>
                 {busy === 'purge' ? 'Deleting…' : 'Delete for good'}
               </button>
-              <button className="btn btn-small" disabled={!!busy} onClick={() => setConfirming(false)}>Keep</button>
+              <button className="btn btn-small" disabled={!!busy} onClick={() => setConfirming(undefined)}>Keep</button>
             </>
           )}
+          {!trash && confirming === 'trash' && (
+            <>
+              <span className="tone-danger-text">Move {count(ids.length)} to the trash? You can restore them there.</span>
+              <button className="btn btn-small btn-danger" disabled={!!busy} onClick={() => moveToTrash(ids)}>Move them</button>
+              <button className="btn btn-small" disabled={!!busy} onClick={() => setConfirming(undefined)}>Keep</button>
+            </>
+          )}
+          <span className="bar-space" />
+          {ids.length === 0 && <Pager page={page} pages={pages} onGo={go} />}
         </div>
 
         {data && items.length === 0 && <p className="empty">{trash ? 'The trash is empty.' : view === 'memories' ? 'No photos from this day in earlier years.' : 'No files here.'}</p>}
@@ -405,7 +470,7 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
           </section>
           ))}
         </div>
-      </Panel>
+        <div className="bottom-pager"><Pager page={page} pages={pages} onGo={go} /></div>
 
       {openIndex >= 0 && (
         <Viewer

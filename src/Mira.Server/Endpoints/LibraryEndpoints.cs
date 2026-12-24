@@ -58,8 +58,8 @@ internal static class LibraryEndpoints
         albums.MapPost("/{albumId:guid}/items", async (Guid albumId, AlbumItemsRequest request, ClaimsPrincipal user, CollectionService collections, CancellationToken ct) =>
             TypedResults.Ok(await collections.ChangeAlbumItemsAsync(albumId, request, user.DeviceRestriction(), ct)));
 
-        group.MapGet("/backup/history", async (Guid? deviceId, int? page, int? pageSize, ClaimsPrincipal user, LibraryService library, CancellationToken ct) =>
-                TypedResults.Ok(await library.ListHistoryAsync(user.DeviceRestriction() ?? deviceId, page ?? 1, pageSize ?? 50, ct)))
+        group.MapGet("/backup/history", async (Guid? deviceId, bool? problems, int? page, int? pageSize, ClaimsPrincipal user, LibraryService library, CancellationToken ct) =>
+                TypedResults.Ok(await library.ListHistoryAsync(user.DeviceRestriction() ?? deviceId, problems ?? false, page ?? 1, pageSize ?? 50, ct)))
             .WithTags("History");
     }
 }

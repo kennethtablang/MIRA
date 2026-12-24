@@ -124,6 +124,7 @@ public sealed class ServerTests : IAsyncLifetime
         var entry = Assert.Single(history.Items);
         Assert.Equal(UploadOutcome.Completed, entry.Outcome);
         Assert.Equal("Pixel 8", entry.DeviceName);
+        Assert.Empty((await ReadAsync<PagedResult<HistoryItemDto>>(await _host.Admin.GetAsync("/api/v1/backup/history?problems=true"))).Items);
 
         // Completing again is idempotent.
         var again = await ReadAsync<UploadCompletedDto>(await device.PostAsync($"/api/v1/uploads/{completed.UploadId}/complete", null));
@@ -204,6 +205,8 @@ public sealed class ServerTests : IAsyncLifetime
         var problem = await ReadProblemAsync(await device.PostAsync($"/api/v1/uploads/{session.UploadId}/complete", null),
             HttpStatusCode.UnprocessableEntity);
         Assert.Equal(ErrorCodes.FileHashMismatch, problem.GetProperty("code").GetString());
+        var problems = await ReadAsync<PagedResult<HistoryItemDto>>(await _host.Admin.GetAsync("/api/v1/backup/history?problems=true"));
+        Assert.Equal(UploadOutcome.Failed, Assert.Single(problems.Items).Outcome);
 
         var status = await ReadAsync<UploadSessionDto>(await device.GetAsync($"/api/v1/uploads/{session.UploadId}"));
         Assert.Equal(UploadStatus.Failed, status.Status);

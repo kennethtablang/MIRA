@@ -97,6 +97,7 @@
         </VerticalStackLayout>
       </Border>
 
+      <Label Text="Memory Intelligence and Retrieval Assistant" Style="{StaticResource Muted}" HorizontalOptions="Center" HorizontalTextAlignment="Center" />
       <Label Text="{Binding VersionText}" Style="{StaticResource Mono}" HorizontalOptions="Center" />
     </VerticalStackLayout>
   </ScrollView>
