@@ -39,6 +39,11 @@ public sealed class InsightsService(IMiraDbContext db, StorageState storage, Tim
     /// <summary>A second drive may be kept unplugged, but not forgotten.</summary>
     public static readonly TimeSpan CopyLateAfter = TimeSpan.FromDays(7);
 
+    /// <summary>Phones try again by themselves, so a failed upload only counts once it stays failed.</summary>
+    public static readonly TimeSpan RetryTime = TimeSpan.FromHours(1);
+
+    private static readonly TimeSpan FailuresFor = TimeSpan.FromDays(7);
+
     private const int MaxMemories = 60;
 
     public async Task<UsageDto> GetUsageAsync(CancellationToken ct)
@@ -105,6 +110,17 @@ public sealed class InsightsService(IMiraDbContext db, StorageState storage, Tim
             $"trash:{t.DeviceId}", AttentionLevel.Warning, $"{t.Count} file(s) from {t.Name} are in the trash",
             "MIRA won't delete these without your OK. If you didn't expect this, restore them in the Library and revoke the phone under Devices. " +
             "Otherwise empty the trash.", "library")));
+
+        var (since, until) = (now - FailuresFor, now - RetryTime);
+        var failed = await db.UploadHistory
+            .Where(h => h.FinishedAt >= since && h.FinishedAt <= until && h.Outcome == UploadOutcome.Failed)
+            .Where(h => !db.UploadHistory.Any(later => later.DeviceId == h.DeviceId && later.FinishedAt > h.FinishedAt && later.FileName == h.FileName &&
+                                                       (later.Outcome == UploadOutcome.Completed || later.Outcome == UploadOutcome.CompletedDuplicate)))
+            .Select(h => new { h.DeviceId, h.FileName }).Distinct()
+            .GroupBy(h => h.DeviceId).Select(g => new { DeviceId = g.Key, Files = g.Count() }).ToListAsync(ct);
+        items.AddRange(devices.Join(failed, d => d.Id, f => f.DeviceId, (d, f) => new AttentionItem($"uploads:{d.Id}", AttentionLevel.Warning,
+            f.Files == 1 ? $"1 file from {d.Name} could not be backed up" : $"{f.Files} files from {d.Name} could not be backed up",
+            "See why under Problems in Activity. Open MIRA on the phone to try again.", "activity")));
 
         if (now - serverStartedAt >= ReconnectTime)
         {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { errorMessage, formatBytes, formatDate, useData } from '../lib'
@@ -107,6 +107,8 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   const [name, setName] = useState('')
   const top = useRef<HTMLDivElement>(null)
   const lastToggled = useRef<string>(undefined)
+  // Set while the viewer waits for a list: the position to show from it, or -1 for the last.
+  const entering = useRef<number>(undefined)
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -139,6 +141,9 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
       (result) => {
         if (!current) return
         setData(Array.isArray(result) ? { items: result, page: 1, pageSize: Math.max(1, result.length), totalCount: result.length, hasMore: false } : result)
+        const found = Array.isArray(result) ? result : result.items
+        if (entering.current !== undefined) setOpen((found[entering.current] ?? found.at(-1))?.backupId)
+        entering.current = undefined
         setSelected(new Set())
         setAllOwners(undefined)
         setConfirming(undefined)
@@ -160,6 +165,7 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   const chosenAlbum = albums.data?.find((a) => a.id === album)
 
   function change(apply: () => void) {
+    entering.current = undefined
     apply()
     setPage(1)
     setNotice(undefined)
@@ -168,6 +174,18 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   function go(next: number) {
     setPage(next)
     top.current?.scrollIntoView({ block: 'start' })
+  }
+
+  /** Moves the viewer by one file, onto the next page if needed. Not while files are selected: a new page clears that. */
+  function step(by: 1 | -1): (() => void) | undefined {
+    const next = items[openIndex + by]
+    if (next) return () => { setNotice(undefined); setOpen(next.backupId) }
+    if (!data || data.page !== page || selected.size > 0 || page + by < 1 || page + by > pages) return undefined
+    return () => {
+      setNotice(undefined)
+      entering.current = by > 0 ? 0 : -1
+      go(page + by)
+    }
   }
 
   /** With Shift, everything between the previous click and this one is selected as well. */
@@ -234,7 +252,8 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   const act = (action: string, ids: string[], done?: (n: number) => string) =>
     run(action, async () => {
       const changed = await inBatches(ids, (part) => api.post('/files/actions', { backupIds: part, action }))
-      if (action === 'Trash' || action === 'Restore') setOpen(undefined)
+      // The viewer goes on with the file that takes this one's place.
+      if ((action === 'Trash' || action === 'Restore') && open && ids.includes(open)) entering.current = openIndex
       return done?.(changed)
     })
   const moveToTrash = (ids: string[]) =>
@@ -477,8 +496,9 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
           item={items[openIndex]}
           busy={!!busy}
           onClose={() => setOpen(undefined)}
-          onPrevious={openIndex > 0 ? () => setOpen(items[openIndex - 1].backupId) : undefined}
-          onNext={openIndex < items.length - 1 ? () => setOpen(items[openIndex + 1].backupId) : undefined}
+          position={`${((data!.page - 1) * data!.pageSize + openIndex + 1).toLocaleString()} of ${data!.totalCount.toLocaleString()}`}
+          onPrevious={step(-1)}
+          onNext={step(1)}
         >
           {trash ? (
             <button className="btn" disabled={!!busy} onClick={() => restore([items[openIndex].backupId])}>Restore</button>
@@ -493,15 +513,16 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
               <button className="btn btn-danger" disabled={!!busy} onClick={() => moveToTrash([items[openIndex].backupId])}>Move to trash</button>
             </>
           )}
-          {notice?.tone === 'danger' && <span className="tone-danger-text">{notice.text}</span>}
+          {notice && <span role="status" className={notice.tone === 'danger' ? 'tone-danger-text' : 'muted'}>{notice.tone === 'danger' ? notice.text : notice.text.split('. ')[0]}</span>}
         </Viewer>
       )}
     </div>
   )
 }
 
-function Viewer({ item, busy, onClose, onPrevious, onNext, children }: {
+function Viewer({ item, position, busy, onClose, onPrevious, onNext, children }: {
   item: BackupItem
+  position: string
   busy: boolean
   onClose: () => void
   onPrevious?: () => void
@@ -509,7 +530,17 @@ function Viewer({ item, busy, onClose, onPrevious, onNext, children }: {
   children: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
+  const [zoom, setZoom] = useState<{ id: string; x: number; y: number }>()
+  const zoomed = zoom?.id === item.backupId ? zoom : undefined
+  const photo = item.category === 'Photo'
   useEffect(() => box.current?.focus(), [])
+
+  /** The point under the mouse stays under it, so moving the mouse moves around the photo. */
+  function zoomTo(e: ReactMouseEvent<HTMLDivElement>) {
+    const area = e.currentTarget.getBoundingClientRect()
+    setZoom({ id: item.backupId, x: ((e.clientX - area.left) / area.width) * 100, y: ((e.clientY - area.top) / area.height) * 100 })
+  }
+
   // Outside the page, whose entrance animation would otherwise confine it.
   return createPortal(
     <div
@@ -528,13 +559,23 @@ function Viewer({ item, busy, onClose, onPrevious, onNext, children }: {
       <header className="viewer-bar">
         <div className="viewer-title">
           <strong>{item.name}</strong>
-          <span className="mono muted">{formatBytes(item.sizeBytes)} · {formatDate(item.originalCreatedAt ?? item.uploadedAt)} · {item.deviceName}</span>
+          <span className="mono muted">{position} · {formatBytes(item.sizeBytes)} · {formatDate(item.originalCreatedAt ?? item.uploadedAt)} · {item.deviceName}</span>
         </div>
-        <button className="btn" onClick={onClose}>Close</button>
+        <div className="actions">
+          {photo && <button className="btn" aria-pressed={!!zoomed} onClick={() => setZoom(zoomed ? undefined : { id: item.backupId, x: 50, y: 50 })}>{zoomed ? 'Fit' : 'Zoom'}</button>}
+          <button className="btn" onClick={onClose}>Close</button>
+        </div>
       </header>
       <div className="viewer-stage">
         <button className="btn viewer-step" disabled={!onPrevious} onClick={onPrevious} aria-label="Previous file">◂</button>
-        <Thumb fileId={item.fileId} size="Preview" fallback="No preview. Use Open or Show in folder." />
+        <div
+          className={`viewer-photo ${photo ? (zoomed ? 'zoomed' : 'can-zoom') : ''}`}
+          style={zoomed && { '--x': `${zoomed.x}%`, '--y': `${zoomed.y}%` } as CSSProperties}
+          onClick={photo ? (e) => (zoomed ? setZoom(undefined) : zoomTo(e)) : undefined}
+          onMouseMove={zoomed ? zoomTo : undefined}
+        >
+          <Thumb fileId={item.fileId} size="Preview" fallback="No preview. Use Open or Show in folder." />
+        </div>
         <button className="btn viewer-step" disabled={!onNext} onClick={onNext} aria-label="Next file">▸</button>
       </div>
       <footer className="viewer-bar viewer-actions" aria-busy={busy}>{children}</footer>

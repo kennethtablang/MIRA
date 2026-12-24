@@ -383,6 +383,34 @@ public sealed class CollectionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Attention_reports_uploads_that_stay_failed()
+    {
+        var (phone, _) = await _host.PairDeviceAsync("Pixel");
+        var content = RandomBytes(300);
+        foreach (var name in new[] { "a.jpg", "a.jpg", "b.jpg" })
+        {
+            var session = await CreateUploadAsync(phone, name, content, sha256: new string('a', 64));
+            await SendChunksAsync(phone, session, content, [0]);
+            Assert.False((await phone.PostAsync($"/api/v1/uploads/{session.UploadId}/complete", null)).IsSuccessStatusCode);
+        }
+
+        async Task<AttentionItem[]> Failed() =>
+            (await ReadAsync<List<AttentionItem>>(await _host.Admin.GetAsync("/api/v1/attention"))).Where(a => a.Key.StartsWith("uploads:")).ToArray();
+        Assert.Empty(await Failed()); // the phone may still try again
+
+        await using (var db = _host.OpenDatabase())
+        {
+            await db.UploadHistory.ExecuteUpdateAsync(s => s.SetProperty(h => h.FinishedAt, DateTime.UtcNow.AddHours(-2)));
+        }
+
+        Assert.Equal("2 files from Pixel could not be backed up", Assert.Single(await Failed()).Title);
+        await UploadAsync(phone, "a.jpg", content);
+        Assert.Equal("1 file from Pixel could not be backed up", Assert.Single(await Failed()).Title);
+        await UploadAsync(phone, "b.jpg", content);
+        Assert.Empty(await Failed());
+    }
+
+    [Fact]
     public async Task The_timeline_counts_local_months_and_only_the_callers_files()
     {
         var (phone, device) = await _host.PairDeviceAsync();
