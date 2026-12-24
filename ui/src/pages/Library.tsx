@@ -4,14 +4,16 @@ import { api } from '../api'
 import { errorMessage, formatBytes, formatDate, useData } from '../lib'
 import type { Album, BackupItem, Device, MatchingFiles, Paged, TimelineMonth } from '../types'
 import { Alert, PageHeader } from '../hud/Hud'
+import { AlbumGrid } from '../hud/AlbumGrid'
 import { ExportStatus } from '../hud/ExportStatus'
 import { ImportPanel } from '../hud/ImportPanel'
 import { Pager } from '../hud/Pager'
 import { Thumb } from '../hud/Thumb'
 
-export type View = 'media' | 'documents' | 'all' | 'favorites' | 'memories' | 'trash'
+export type View = 'media' | 'albums' | 'documents' | 'all' | 'favorites' | 'memories' | 'trash'
 const views: { id: View; label: string; query: string }[] = [
   { id: 'media', label: 'Photos & videos', query: '&media=true&sort=Taken' },
+  { id: 'albums', label: 'Albums', query: '&sort=Taken' },
   { id: 'documents', label: 'Documents', query: '&category=Document' },
   { id: 'all', label: 'All files', query: '' },
   { id: 'favorites', label: 'Favorites', query: '&favorite=true&sort=Taken' },
@@ -99,7 +101,7 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
   const [byMonth, setByMonth] = useState(false)
   const [open, setOpen] = useState(start?.open)
   const [busy, setBusy] = useState<string>()
-  const [confirming, setConfirming] = useState<'purge' | 'trash'>()
+  const [confirming, setConfirming] = useState<'purge' | 'trash' | 'album'>()
   const [notice, setNotice] = useState<{ tone: 'info' | 'danger'; title: string; text: string }>()
   const [version, setVersion] = useState(0)
   const [importing, setImporting] = useState(false)
@@ -123,8 +125,10 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
     ? `/files/memories?offsetMinutes=${-new Date().getTimezoneOffset()}`
     : `/files?page=${page}&pageSize=${PAGE_SIZE}${filter}${periodQuery(period)}`
 
+  const covers = view === 'albums' && !album // the albums themselves, not their files
+
   useEffect(() => {
-    if (view === 'memories') return
+    if (view === 'memories' || covers) return
     let current = true
     api.get<TimelineMonth[]>(`/files/timeline?offsetMinutes=${-new Date().getTimezoneOffset()}${filter}`).then(
       (months) => current && setTimeline(months),
@@ -133,9 +137,10 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
     return () => {
       current = false
     }
-  }, [view, filter, version])
+  }, [view, covers, filter, version])
 
   useEffect(() => {
+    if (covers) return
     let current = true
     api.get<Paged<BackupItem> | BackupItem[]>(query).then(
       (result) => {
@@ -155,17 +160,18 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
     return () => {
       current = false
     }
-  }, [query, version])
+  }, [covers, query, version])
 
   const items = data?.items ?? []
   const openIndex = items.findIndex((i) => i.backupId === open)
   const pages = data ? Math.max(1, Math.ceil(data.totalCount / data.pageSize)) : 1
   const trash = view === 'trash'
-  const byDay = view === 'media' || view === 'favorites' || view === 'memories'
+  const byDay = view === 'media' || view === 'albums' || view === 'favorites' || view === 'memories'
   const chosenAlbum = albums.data?.find((a) => a.id === album)
 
   function change(apply: () => void) {
     entering.current = undefined
+    setConfirming(undefined)
     apply()
     setPage(1)
     setNotice(undefined)
@@ -304,6 +310,7 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
     run('album', async () => {
       await api.del(`/albums/${album}`)
       setAlbum('')
+      setConfirming(undefined)
       return 'Album deleted. Its files are still in the library.'
     })
 
@@ -337,23 +344,17 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
 
         <div className="tabs" role="group" aria-label="Show">
           {views.map((v) => (
-            <button key={v.id} className="tab" aria-pressed={view === v.id} onClick={() => change(() => { setView(v.id); setPeriod('') })}>
+            <button key={v.id} className="tab" aria-pressed={view === v.id} onClick={() => change(() => { setView(v.id); setAlbum(''); setPeriod(''); setSelected(new Set()); setData(undefined); setVersion((n) => n + 1); if (v.id === 'albums') void albums.refresh() })}>
               {v.label}
             </button>
           ))}
         </div>
-      {view !== 'memories' && <div className="lib-bar">
+      {view !== 'memories' && !covers && <div className="lib-bar">
         <input type="search" aria-label="Search file names" placeholder="Search file names" value={text} onChange={(e) => setText(e.target.value)} />
-        <select aria-label="Phone" value={device} onChange={(e) => change(() => { setDevice(e.target.value); setAlbum(''); setPeriod('') })}>
+        {!album && (devices.data?.length ?? 0) > 1 && <select aria-label="Phone" value={device} onChange={(e) => change(() => { setDevice(e.target.value); setAlbum(''); setPeriod('') })}>
           <option value="">All phones</option>
           {devices.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
-        <select aria-label="Album" value={album} onChange={(e) => change(() => { setAlbum(e.target.value); setPeriod('') })}>
-          <option value="">All albums</option>
-          {albums.data?.filter((a) => !device || a.deviceId === device).map((a) => (
-            <option key={a.id} value={a.id}>{a.name} ({a.count}) · {a.deviceName}</option>
-          ))}
-        </select>
+        </select>}
           <select aria-label="Date" value={period} onChange={(e) => change(() => setPeriod(e.target.value))}>
             <option value="">Any date</option>
             {period && !hasPeriod(timeline, period) && <option value={period}>{periodName(period)} (0)</option>}
@@ -372,6 +373,15 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
       <ExportStatus />
       {notice && <Alert tone={notice.tone} title={notice.title} action={<button className="btn" onClick={() => setNotice(undefined)}>Dismiss</button>}>{notice.text}</Alert>}
 
+      {covers ? (
+        <AlbumGrid albums={albums.data} showPhone={(devices.data?.length ?? 0) > 1} onOpen={(a) => change(() => { setData(undefined); setText(''); setSearch(''); setDevice(''); setAlbum(a.id) })} />
+      ) : <>
+        {chosenAlbum && (
+          <div className="album-head">
+            <button className="btn btn-small" onClick={() => change(() => { setAlbum(''); setPeriod(''); setSelected(new Set()); void albums.refresh() })}>◂ All albums</button>
+            <h2>{chosenAlbum.name}</h2>
+          </div>
+        )}
         <div className={`sticky-bar ${ids.length > 0 ? 'active' : ''}`}>
           <span className="bar-title" aria-live="polite">{ids.length > 0 ? `${ids.length.toLocaleString()} selected` : data ? count(data.totalCount) : 'Loading…'}</span>
           <button className="btn btn-small" disabled={items.length === 0} onClick={() => {
@@ -419,10 +429,10 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
             </>
           )}
           {ids.length > 0 && trash && <button className="btn btn-small" disabled={!!busy} onClick={() => restore(ids)}>Restore</button>}
-          {chosenAlbum && ids.length === 0 && !naming && (
+          {chosenAlbum && ids.length === 0 && !naming && confirming !== 'album' && (
             <>
               <button className="btn btn-small" disabled={!!busy} onClick={() => { setName(chosenAlbum.name); setNaming('rename') }}>Rename album</button>
-              <button className="btn btn-small" disabled={!!busy} onClick={deleteAlbum} title="The files stay in the library">Delete album</button>
+              <button className="btn btn-small" disabled={!!busy} onClick={() => setConfirming('album')} title="The files stay in the library">Delete album</button>
             </>
           )}
           {naming && (
@@ -445,7 +455,7 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
               {ids.length > 0 ? 'Delete for good' : 'Empty trash'}
             </button>
           )}
-          {trash && confirming && (
+          {trash && confirming === 'purge' && (
             <>
               <span className="tone-danger-text">
                 {ids.length > 0 ? `Delete ${count(ids.length)} for good?` : 'Delete everything in the trash for good, from all phones?'} This can't be undone.
@@ -453,6 +463,13 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
               <button className="btn btn-small btn-danger" disabled={!!busy} onClick={() => purge(ids.length > 0 ? ids : null)}>
                 {busy === 'purge' ? 'Deleting…' : 'Delete for good'}
               </button>
+              <button className="btn btn-small" disabled={!!busy} onClick={() => setConfirming(undefined)}>Keep</button>
+            </>
+          )}
+          {chosenAlbum && ids.length === 0 && confirming === 'album' && (
+            <>
+              <span className="tone-danger-text">Delete this album? Its files stay in the library.</span>
+              <button className="btn btn-small btn-danger" disabled={!!busy} onClick={deleteAlbum}>Delete the album</button>
               <button className="btn btn-small" disabled={!!busy} onClick={() => setConfirming(undefined)}>Keep</button>
             </>
           )}
@@ -490,6 +507,7 @@ export function LibraryPage({ start }: { start?: { view: View; open: string } })
           ))}
         </div>
         <div className="bottom-pager"><Pager page={page} pages={pages} onGo={go} /></div>
+      </>}
 
       {openIndex >= 0 && (
         <Viewer

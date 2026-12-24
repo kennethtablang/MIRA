@@ -187,9 +187,13 @@ public sealed class CollectionTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync($"/api/v1/albums/{album.Id}")).StatusCode);
 
+        var cover = Assert.Single(await ReadAsync<List<AlbumDto>>(await phone.GetAsync("/api/v1/albums"))).CoverFileId;
+        Assert.Contains(await ListAsync(phone, $"?albumId={album.Id}"), i => i.FileId == cover);
+
         // Trashed files leave the album's count and come back with a restore; deleting for good removes them.
         await ActAsync(phone, FileAction.Trash, a.BackupId);
-        Assert.Equal(1, Assert.Single(await ReadAsync<List<AlbumDto>>(await phone.GetAsync("/api/v1/albums"))).Count);
+        var left = Assert.Single(await ReadAsync<List<AlbumDto>>(await phone.GetAsync("/api/v1/albums")));
+        Assert.Equal((1, b.FileId), (left.Count, left.CoverFileId));
         await EmptyTrashAsync(null);
 
         Assert.Equal(HttpStatusCode.NoContent, (await phone.PutAsJsonAsync($"/api/v1/albums/{album.Id}", new AlbumNameRequest("Beach"), Json)).StatusCode);

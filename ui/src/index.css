@@ -615,6 +615,14 @@ select:focus-visible { outline: 2px solid var(--c); outline-offset: 1px; }
 .viewer-photo.zoomed { cursor: zoom-out; }
 .viewer-photo.zoomed .thumb { overflow: visible; }
 .viewer-photo.zoomed img { transform: scale(2.5); transform-origin: var(--x) var(--y); }
+.album-head { display: flex; align-items: center; gap: 14px; margin: 14px 0 6px; }
+.album-head h2 { margin: 0; font: 600 21px/1.2 var(--font-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 22px 16px; margin-top: 8px; }
+.album { display: grid; gap: 2px; min-width: 0; padding: 0; border: none; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.album .thumb { margin-bottom: 7px; box-shadow: inset 0 0 0 1px var(--line-faint); }
+.album:hover .thumb { box-shadow: 0 0 0 2px var(--c); }
+.album:focus-visible { outline: 2px solid var(--c); outline-offset: 4px; }
+.album strong, .album > .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .checks { display: grid; gap: 12px; }
 
 /* Selects in a form show their whole text; in toolbars they stay small. */

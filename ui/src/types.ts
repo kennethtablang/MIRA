@@ -155,6 +155,7 @@ export interface Album {
   deviceId: string
   deviceName: string
   createdAt: string
+  coverFileId: string | null
 }
 
 export interface ExportProgress {

@@ -21,7 +21,8 @@ public sealed record FileActionRequest(IReadOnlyList<Guid>? BackupIds, FileActio
 
 public sealed record ChangedDto(int Changed);
 
-public sealed record AlbumDto(Guid Id, string Name, int Count, Guid DeviceId, string DeviceName, DateTime CreatedAt);
+/// <param name="CoverFileId">The newest photo or video in the album.</param>
+public sealed record AlbumDto(Guid Id, string Name, int Count, Guid DeviceId, string DeviceName, DateTime CreatedAt, Guid? CoverFileId = null);
 
 public sealed record AlbumNameRequest(string? Name);
 
@@ -79,7 +80,10 @@ public sealed class CollectionService(IMiraDbContext db, StorageService storage,
         await db.Albums.AsNoTracking()
             .Where(a => restrictToDevice == null || a.DeviceId == restrictToDevice)
             .OrderBy(a => a.Name).ThenBy(a => a.Id)
-            .Select(a => new AlbumDto(a.Id, a.Name, a.Items.Count(i => i.Backup.DeletedAt == null), a.DeviceId, a.Device.Name, a.CreatedAt))
+            .Select(a => new AlbumDto(a.Id, a.Name, a.Items.Count(i => i.Backup.DeletedAt == null), a.DeviceId, a.Device.Name, a.CreatedAt,
+                a.Items.Where(i => i.Backup.DeletedAt == null && (i.Backup.Category == FileCategory.Photo || i.Backup.Category == FileCategory.Video))
+                    .OrderByDescending(i => i.Backup.OriginalCreatedAt ?? i.Backup.UploadedAt).ThenBy(i => i.BackupId)
+                    .Select(i => (Guid?)i.Backup.StoredFileId).FirstOrDefault()))
             .ToListAsync(ct);
 
     public async Task<AlbumDto> CreateAlbumAsync(Guid deviceId, AlbumNameRequest request, CancellationToken ct)
